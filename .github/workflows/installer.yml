@@ -1,0 +1,77 @@
+# Збирає інсталятор і проходить повне встановлення на чистій Windows.
+# Мітка v* після успішної перевірки публікує випуск із JarvisSetup.exe.
+name: Інсталятор
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths: ["installer/**", "jarvis/**", "config.toml", "pyproject.toml", ".github/workflows/installer.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python installer/build.py --test
+      - run: python installer/build.py
+      - run: pip install -c installer/constraints.txt -e ".[voice,dev]"
+      - run: python -m pytest -q
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JarvisSetup
+          path: dist/JarvisSetup.exe
+          if-no-files-found: error
+
+  clean-install:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: JarvisSetup
+      - name: Встановити
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          # Не Start-Process -Wait: він чекав би й на Ollama, яка лишається працювати.
+          $setup = Start-Process ./JarvisSetup.exe "/quiet /log=$PWD\install.log" -PassThru
+          $null = $setup.Handle
+          $setup.WaitForExit()
+          Get-Content install.log -Encoding utf8
+          if ($setup.ExitCode) { throw "Код завершення $($setup.ExitCode)" }
+      - name: Видалити
+        shell: pwsh
+        run: |
+          $folder = "$env:LOCALAPPDATA\Programs\Jarvis"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis'
+          if (-not (Test-Path $key)) { throw 'Jarvis не зареєстровано у Windows' }
+          Start-Process "$folder\JarvisSetup.exe" "/uninstall /quiet /log=$PWD\uninstall.log"
+          foreach ($second in 1..60) { if (-not (Test-Path $key)) { break }; Start-Sleep 1 }
+          if (Test-Path uninstall.log) { Get-Content uninstall.log -Encoding utf8 }
+          if ((Test-Path $key) -or (Test-Path $folder)) { throw 'Після видалення щось лишилося' }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: clean-install
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: JarvisSetup
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" JarvisSetup.exe --repo "$GITHUB_REPOSITORY"
+          --title "Jarvis $GITHUB_REF_NAME"
+          --notes "Завантажте JarvisSetup.exe і запустіть: він перевірить ПК, покаже, наскільки повно працюватиме Jarvis, і встановить усе потрібне. Файл без цифрового підпису, тому Windows може показати попередження: «Докладніше», потім «Усе одно запустити»."

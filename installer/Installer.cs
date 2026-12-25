@@ -72,8 +72,14 @@ namespace JarvisSetup
                 var setup = Path.Combine(Path.GetTempPath(), "OllamaSetup-" + OllamaTool.Tested + ".exe");
                 Download(OllamaTool.Url, OllamaTool.Sha256, setup);
                 Step("Встановлюю Ollama");
-                string output;
-                var code = Shell.Run(setup, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART", null, Log.Write, out output);
+                int code;
+                // Без перехоплення виводу: Ollama запускається одразу й успадкувала б його,
+                // тож очікування тривало б, доки вона працює.
+                using (var process = Process.Start(new ProcessStartInfo(setup, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART") { UseShellExecute = false }))
+                {
+                    process.WaitForExit();
+                    code = process.ExitCode;
+                }
                 if (code != 0) throw new SetupException("Інсталятор Ollama завершився з помилкою " + code + ".");
                 File.Delete(setup);
             }
