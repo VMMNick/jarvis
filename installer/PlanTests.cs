@@ -41,19 +41,19 @@ namespace JarvisSetup
         {
             Console.OutputEncoding = System.Text.Encoding.UTF8;
             const string large = "qwen3.5:4b", small = "qwen3.5:2b";
-            Expect("NVIDIA 8 ГБ", Pc(gpus: Nvidia(8)), Level.Full, large, "turbo", "cuda");
-            Expect("NVIDIA 6 ГБ", Pc(gpus: Nvidia(6)), Level.Full, large, "turbo", "cuda");
-            Expect("NVIDIA 4 ГБ", Pc(gpus: Nvidia(4)), Level.Limited, small, "small", "cpu");
-            Expect("NVIDIA 2 ГБ", Pc(gpus: Nvidia(2)), Level.Slow, large, "small", "cpu");
-            Expect("старий драйвер для GTX 10xx", Pc(gpus: Nvidia(8, "560.94")), Level.Slow, large, "small", "cpu");
-            Expect("той самий драйвер для RTX", Pc(gpus: Nvidia(8, "560.94", 8.6)), Level.Full, large, "turbo", "cuda");
-            Expect("NVIDIA без драйвера", Pc(gpus: Nvidia(8, null)), Level.Slow, large, "small", "cpu");
-            Expect("дуже стара NVIDIA", Pc(gpus: Nvidia(6, "582.78", 3.5)), Level.Slow, large, "small", "cpu");
-            Expect("вбудована і NVIDIA", Pc(15.8, 150, Other(0.5), Nvidia(8)), Level.Full, large, "turbo", "cuda");
-            Expect("AMD 8 ГБ", Pc(gpus: Other(8)), Level.Limited, large, "small", "cpu");
-            Expect("вбудована відеокарта", Pc(gpus: Other(0.5)), Level.Slow, large, "small", "cpu");
-            Expect("без відеокарти", Pc(), Level.Slow, large, "small", "cpu");
-            Expect("без відеокарти, 8 ГБ RAM", Pc(ram: 7.8), Level.Slow, small, "small", "cpu");
+            Expect("NVIDIA 8 ГБ", Pc(gpus: Nvidia(8)), Level.Full, large, "parakeet-uk", "cuda");
+            Expect("NVIDIA 6 ГБ", Pc(gpus: Nvidia(6)), Level.Full, large, "parakeet-uk", "cuda");
+            Expect("NVIDIA 4 ГБ", Pc(gpus: Nvidia(4)), Level.Limited, small, "parakeet-uk", "cpu");
+            Expect("NVIDIA 2 ГБ", Pc(gpus: Nvidia(2)), Level.Slow, large, "parakeet-uk", "cpu");
+            Expect("старий драйвер для GTX 10xx", Pc(gpus: Nvidia(8, "560.94")), Level.Slow, large, "parakeet-uk", "cpu");
+            Expect("той самий драйвер для RTX", Pc(gpus: Nvidia(8, "560.94", 8.6)), Level.Full, large, "parakeet-uk", "cuda");
+            Expect("NVIDIA без драйвера", Pc(gpus: Nvidia(8, null)), Level.Slow, large, "parakeet-uk", "cpu");
+            Expect("дуже стара NVIDIA", Pc(gpus: Nvidia(6, "582.78", 3.5)), Level.Slow, large, "parakeet-uk", "cpu");
+            Expect("вбудована і NVIDIA", Pc(15.8, 150, Other(0.5), Nvidia(8)), Level.Full, large, "parakeet-uk", "cuda");
+            Expect("AMD 8 ГБ", Pc(gpus: Other(8)), Level.Limited, large, "parakeet-uk", "cpu");
+            Expect("вбудована відеокарта", Pc(gpus: Other(0.5)), Level.Slow, large, "parakeet-uk", "cpu");
+            Expect("без відеокарти", Pc(), Level.Slow, large, "parakeet-uk", "cpu");
+            Expect("без відеокарти, 8 ГБ RAM", Pc(ram: 7.8), Level.Slow, small, "parakeet-uk", "cpu");
 
             Check("4 ГБ RAM", !Plan.For(Pc(ram: 3.9)).CanInstall, Plan.For(Pc(ram: 3.9)));
             Check("8 ГБ RAM", Plan.For(Pc(ram: 7.8)).CanInstall, Plan.For(Pc(ram: 7.8)));
@@ -72,7 +72,7 @@ namespace JarvisSetup
             var ready = Pc(gpus: Nvidia(8));
             ready.Ollama = OllamaTool.Tested;
             ready.Models.Add(large);
-            ready.SpeechModels.Add("turbo");
+            ready.SpeechModels.Add("parakeet-uk");
             var fresh = Plan.For(Pc(gpus: Nvidia(8)));
             var again = Plan.For(ready);
             Check("готове не завантажується", !again.InstallOllama && again.DownloadGb < 1 && fresh.DownloadGb > 6, again);

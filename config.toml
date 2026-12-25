@@ -26,19 +26,21 @@ allow_local = []
 hotkey = "<ctrl>+<shift>+<space>"
 
 [stt]
-model = "turbo"
+# "parakeet-uk" працює на процесорі. Для Whisper: "turbo", "large-v2" або "small".
+model = "parakeet-uk"
 language = "uk"
-# "cuda" для відеокарти NVIDIA, "cpu" для процесора (тоді compute_type = "int8").
+# Лише для Whisper: "cuda" для відеокарти NVIDIA, "cpu" для процесора (тоді compute_type = "int8").
 device = "cuda"
 compute_type = "int8_float32"
-# Приклади ваших команд і назв. Підказка помітно зменшує помилки в коротких фразах.
+# Приклади ваших команд і назв для Whisper. Підказка помітно зменшує помилки в коротких фразах.
 prompt = """\
 Джарвіс, відкрий VS Code. Запусти Cursor і калькулятор. Відкрий блокнот, провідник і браузер Google Chrome. \
 Чи працює сайт github.com? Скільки вільної пам'яті й місця на диску? \
 Яка температура відеокарти?"""
 
 [tts]
-voice = "uk_UA-tetiana-high"
+# "holos-…" природні голоси, "uk_UA-…" простіші голоси Piper.
+voice = "holos-ostap"
 speed = 1.0
 volume = 1.0
 folder = "data/voices"

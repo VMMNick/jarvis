@@ -23,12 +23,13 @@ namespace JarvisSetup
     {
         public const double Gb = 1024.0 * 1024 * 1024;
         const int Windows10Version22H2 = 19045;
+        // Працює на процесорі: на живих записах точніша за Whisper turbo і не займає відеопам'яті.
+        const string Speech = "parakeet-uk";
 
         // Модель розпізнавання і її папка в кеші Hugging Face.
         public static readonly Dictionary<string, string> SpeechFolders = new Dictionary<string, string>
         {
-            { "turbo", "models--mobiuslabsgmbh--faster-whisper-large-v3-turbo" },
-            { "small", "models--Systran--faster-whisper-small" },
+            { Speech, "models--byte24--parakeet-tdt-0.6b-v3-uk-int8-sherpa" },
         };
 
         public Level Level;
@@ -73,7 +74,7 @@ namespace JarvisSetup
         void CheckGpu(Device device)
         {
             // На процесорі більша модель лише на третину повільніша (25 с проти 18 с), але значно точніша.
-            Use(Level.Slow, device.RamGb >= 15 ? "qwen3.5:4b" : "qwen3.5:2b", "small", "cpu");
+            Use(Level.Slow, device.RamGb >= 15 ? "qwen3.5:4b" : "qwen3.5:2b", "cpu");
             var gpu = device.Gpus.OrderByDescending(item => item.Nvidia).ThenByDescending(item => item.MemoryGb).FirstOrDefault();
             if (gpu == null)
             {
@@ -89,21 +90,21 @@ namespace JarvisSetup
                     Add(Verdict.Warning, "Відеокарта", value, problem);
                     return;
                 }
-                // Виміряно: qwen3.5:4b разом із turbo займають до 6 ГБ, включно з робочим столом.
+                // Виміряно: qwen3.5:4b займає близько 4 ГБ, решта потрібна робочому столу й іншим програмам.
                 if (gpu.MemoryGb >= 7.5)
                 {
-                    Use(Level.Full, "qwen3.5:4b", "turbo", "cuda");
-                    Add(Verdict.Good, "Відеокарта", value, "Поміщаються мовна модель і точне розпізнавання.");
+                    Use(Level.Full, "qwen3.5:4b", "cuda");
+                    Add(Verdict.Good, "Відеокарта", value, "Мовна модель поміщається із запасом.");
                 }
                 else if (gpu.MemoryGb >= 5.5)
                 {
-                    Use(Level.Full, "qwen3.5:4b", "turbo", "cuda");
+                    Use(Level.Full, "qwen3.5:4b", "cuda");
                     Add(Verdict.Warning, "Відеокарта", value, "Відеопам'яті впритул: ігри та важкі програми краще закривати.");
                 }
                 else if (gpu.MemoryGb >= 3.5)
                 {
-                    Use(Level.Limited, "qwen3.5:2b", "small", "cpu");
-                    Add(Verdict.Warning, "Відеокарта", value, "Поміститься лише менша мовна модель, розпізнавання буде на процесорі.");
+                    Use(Level.Limited, "qwen3.5:2b", "cpu");
+                    Add(Verdict.Warning, "Відеокарта", value, "Поміститься лише менша мовна модель.");
                 }
                 else
                     Add(Verdict.Warning, "Відеокарта", value, "Замало відеопам'яті, усе працюватиме на процесорі.");
@@ -112,9 +113,9 @@ namespace JarvisSetup
             // Вбудовані відеокарти теж мають трохи власної пам'яті, тому межа така сама, як для NVIDIA.
             if (gpu.MemoryGb >= 3.5)
             {
-                Use(Level.Limited, gpu.MemoryGb >= 5.5 ? "qwen3.5:4b" : "qwen3.5:2b", "small", "cpu");
+                Use(Level.Limited, gpu.MemoryGb >= 5.5 ? "qwen3.5:4b" : "qwen3.5:2b", "cpu");
                 Add(Verdict.Warning, "Відеокарта", value,
-                    "Не NVIDIA: мовна модель має працювати на ній, але це ще не перевірено. Розпізнавання буде на процесорі.");
+                    "Не NVIDIA: мовна модель має працювати на ній, але це ще не перевірено.");
             }
             else
                 Add(Verdict.Warning, "Відеокарта", value, "Для моделей не підходить, усе працюватиме на процесорі.");
@@ -133,11 +134,11 @@ namespace JarvisSetup
             return null;
         }
 
-        void Use(Level level, string model, string speechModel, string speechDevice)
+        void Use(Level level, string model, string speechDevice)
         {
             Level = level;
             Model = model;
-            SpeechModel = speechModel;
+            SpeechModel = Speech;
             SpeechDevice = speechDevice;
         }
 
@@ -172,11 +173,11 @@ namespace JarvisSetup
         void CheckDisk(Device device)
         {
             // Розміри в ГБ: завантаження і місце після встановлення.
-            Count(0.3, 1.0);  // Python, бібліотеки, голос
-            if (SpeechDevice == "cuda") Count(0.5, 0.6);  // cuBLAS
+            Count(0.6, 1.4);  // Python, бібліотеки, голос
+            if (SpeechDevice == "cuda") Count(0.5, 0.6);  // cuBLAS для моделей Whisper, які можна вибрати в налаштуваннях
             if (InstallOllama) Count(2.0, 5.7);  // разом з інсталятором Ollama, який потім видаляється
             if (!device.Models.Contains(Model)) Count(Model == "qwen3.5:4b" ? 3.1 : 2.5);
-            if (!device.SpeechModels.Contains(SpeechModel)) Count(SpeechModel == "turbo" ? 1.5 : 0.5);
+            if (!device.SpeechModels.Contains(SpeechModel)) Count(0.7);
 
             var value = "вільно " + Size(device.FreeGb) + " на " + device.Drive;
             // Запас, щоб Windows не лишилася без місця.
@@ -246,7 +247,7 @@ namespace JarvisSetup
             if (CanInstall)
             {
                 lines.Add("");
-                lines.Add("Мовна модель: " + Model + ". Розпізнавання: " + SpeechModel + ", " + (SpeechDevice == "cuda" ? "на відеокарті" : "на процесорі") + ".");
+                lines.Add("Мовна модель: " + Model + ". Розпізнавання: " + SpeechModel + ", на процесорі.");
                 lines.Add("Завантажити: близько " + Size(DownloadGb) + ".");
             }
             return string.Join(Environment.NewLine, lines);

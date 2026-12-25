@@ -29,9 +29,9 @@ VOICES = {
 }
 SPEECH_MODELS = {
     "Українська (процесор)": "parakeet-uk",
-    "Швидша (turbo)": "turbo",
-    "Точніша (large-v2)": "large-v2",
-    "Для процесора (small)": "small",
+    "Whisper turbo (відеокарта)": "turbo",
+    "Whisper large-v2 (відеокарта)": "large-v2",
+    "Whisper small (процесор)": "small",
 }
 DEVICES = {"Відеокарта NVIDIA": "cuda", "Процесор": "cpu"}
 SAMPLE = "Привіт! Я Джарвіс. Так звучатиме мій голос."
@@ -294,12 +294,20 @@ class Panel(ctk.CTk):
     def _speech_page(self, config: Config) -> None:
         page = self._page("Розпізнавання")
         self._stt_model = Choice(
-            self._row(page, "Модель", "Точніша відповідає приблизно на пів секунди довше."),
+            self._row(
+                page,
+                "Модель",
+                "Українська точніша для звичайної мови, Whisper можна підказати свої слова.",
+            ),
             SPEECH_MODELS,
             config.stt.model,
         )
         self._device = Choice(
-            self._row(page, "Де розпізнавати", "На процесорі значно повільніше."),
+            self._row(
+                page,
+                "Де розпізнавати",
+                "Лише для моделей Whisper: на процесорі вони значно повільніші.",
+            ),
             DEVICES,
             config.stt.device,
         )
@@ -309,7 +317,7 @@ class Panel(ctk.CTk):
         card = self._card(
             page,
             "Приклади ваших команд",
-            "Якщо Jarvis погано розуміє якусь команду чи назву, допишіть її сюди.",
+            "Підказка лише для моделей Whisper: команди й назви, які вони погано розуміють.",
         )
         self._prompt = self._textbox(card, config.stt.prompt, 150)
 
