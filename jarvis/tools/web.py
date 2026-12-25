@@ -1,9 +1,12 @@
-"""Перевірка доступності сайтів."""
+"""Відкриття, пошук і перевірка сайтів."""
 
 import asyncio
 import ipaddress
 import socket
 import time
+import webbrowser
+from typing import Literal
+from urllib.parse import quote
 
 import httpx
 from pydantic import Field
@@ -46,10 +49,69 @@ def check_url_tool(config: WebConfig, transport: httpx.AsyncBaseTransport | None
 
     return Tool(
         name="check_url",
+        title="Перевіряти сайти",
         description="Перевіряє, чи працює сайт: код відповіді та час. Вміст сторінки не читає.",
         args=CheckUrlArgs,
         run=run,
     )
+
+
+class OpenWebsiteArgs(ToolArgs):
+    url: str = Field(max_length=2000, description="Адреса сайту, наприклад https://youtube.com")
+
+
+def open_website_tool(config: WebConfig) -> Tool:
+    async def run(args: OpenWebsiteArgs) -> str:
+        url = _parse(args.url)
+        await _reject_local(url, config.allow_local)
+        await _browse(str(url))
+        return f"Відкриваю {url.host.removeprefix('www.')}."
+
+    return Tool(
+        name="open_website",
+        title="Відкривати сайти",
+        description="Відкриває сайт у браузері: YouTube, Gmail, GitHub, Facebook та інші.",
+        args=OpenWebsiteArgs,
+        run=run,
+        direct=True,
+    )
+
+
+_SEARCH = {
+    "google": ("https://www.google.com/search?q=", "Шукаю в інтернеті."),
+    "youtube": ("https://www.youtube.com/results?search_query=", "Шукаю на ютубі."),
+    "maps": ("https://www.google.com/maps/search/", "Шукаю на карті."),
+    "images": ("https://www.google.com/search?udm=2&q=", "Шукаю зображення."),
+}
+
+
+class WebSearchArgs(ToolArgs):
+    query: str = Field(min_length=1, max_length=300, description="Що шукати")
+    place: Literal["google", "youtube", "maps", "images"] = Field(
+        "google", description="youtube: музика й відео, maps: місця на карті, images: картинки"
+    )
+
+
+def web_search_tool() -> Tool:
+    async def run(args: WebSearchArgs) -> str:
+        address, answer = _SEARCH[args.place]
+        await _browse(address + quote(args.query, safe=""))
+        return answer
+
+    return Tool(
+        name="web_search",
+        title="Шукати в інтернеті",
+        description="Відкриває в браузері пошук: у Google, на YouTube, на карті чи серед картинок. "
+        "Також коли просять увімкнути пісню або відео.",
+        args=WebSearchArgs,
+        run=run,
+        direct=True,
+    )
+
+
+async def _browse(url: str) -> None:
+    if not await asyncio.to_thread(webbrowser.open, url):
+        raise ToolError("Не вдалося відкрити браузер.")
 
 
 def _explain(status: int) -> str:

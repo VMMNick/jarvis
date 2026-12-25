@@ -167,3 +167,19 @@ def test_ollama_errors_are_readable(fake_ollama):
     offline = fake_ollama.config.model_copy(update={"host": "http://127.0.0.1:1"})
     with pytest.raises(LLMError, match="не відповідає"):
         asyncio.run(LLM(offline).check())
+
+
+@pytest.mark.parametrize(
+    ("answer", "retried"),
+    [
+        ("Гаразд, нагадаю о п'ятій.", True),
+        ("Записав.", True),
+        ("Я відкриваю програми, шукаю файли й ставлю таймери.", False),
+    ],
+)
+def test_only_a_promise_is_retried(fake_ollama, answer, retried):
+    assistant = Assistant(LLM(fake_ollama.config), Executor([]), Memory(":memory:"), 6)
+    fake_ollama.say(answer)
+    fake_ollama.say("Не вмію.")
+    asyncio.run(assistant.ask("x", "console", no))
+    assert len(fake_ollama.requests) == (2 if retried else 1)

@@ -21,6 +21,20 @@ timeout_seconds = 10
 # наприклад "localhost:3000".
 allow_local = []
 
+[weather]
+# Місто для запитів на кшталт «Яка погода?».
+city = "Київ"
+
+[files]
+# Де Jarvis може шукати й відкривати файли: Desktop, Documents, Downloads, Pictures,
+# Videos, Music або повний шлях до іншої папки.
+folders = ["Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music"]
+
+[programs]
+# Дозволити програми й ігри з меню «Пуск». Командні оболонки, редактор реєстру
+# та видалення програм заборонені завжди. false: лише список [apps] нижче.
+start_menu = true
+
 [voice]
 # Утримуйте цю комбінацію, поки говорите. Приклади: "<ctrl>+<shift>+<space>", "<f9>".
 hotkey = "<ctrl>+<shift>+<space>"
@@ -62,7 +76,7 @@ folder = "data/voices"
 "net" = "нет"
 "ua" = "юа"
 
-# Білий список програм. Jarvis може відкрити тільки те, що описано тут.
+# Власний список програм. Він важливіший за меню «Пуск».
 # Шлях має бути повним і вести до .exe; %ЗМІННІ% Windows підставляються.
 [apps.vscode]
 title = "Visual Studio Code"

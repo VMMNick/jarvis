@@ -17,8 +17,11 @@ from jarvis.config import load_config
 from jarvis.core import system_prompt
 from jarvis.executor import Executor, ToolError
 from jarvis.llm import LLM, LLMError
+from jarvis.text import similarity
 from jarvis.tools import build_tools
 
+# Тут достатньо збігу частини: https:// в адресі або інші слова в тексті не є помилкою.
+_PARTIAL = {"url", "text", "query", "topic", "city"}
 CASES = Path(__file__).with_name("commands.toml")
 
 
@@ -55,11 +58,25 @@ def judge(case: Case, calls: list[tuple[str, dict[str, Any]]], executor: Executo
         return f"викликано {name} замість {case.tool}"
     for key, expected in case.args.items():
         actual = str(arguments.get(key, ""))
-        # Для адрес достатньо, щоб сайт збігався: https:// і / в кінці можуть відрізнятися.
-        matches = expected in actual if key == "url" else actual == expected
-        if not matches:
+        if not _matches(key, actual, expected):
             return f"{key}={actual!r} замість {expected!r}"
     return None
+
+
+def _matches(key: str, actual: str, expected: Any) -> bool:
+    """Список expected означає, що підходить будь-яке з його значень."""
+    if isinstance(expected, list):
+        return any(_matches(key, actual, item) for item in expected)
+    if isinstance(expected, int | float):
+        try:
+            return float(actual) == expected
+        except ValueError:
+            return False
+    if key == "name":
+        return similarity(actual, expected) >= 0.85
+    if key in _PARTIAL:
+        return expected.lower() in actual.lower()
+    return actual == expected
 
 
 async def evaluate(llm: LLM, executor: Executor, cases: list[Case]) -> int:

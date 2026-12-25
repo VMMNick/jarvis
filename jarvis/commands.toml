@@ -1,24 +1,25 @@
-# 30 команд для порівняння моделей. Без tool: функцію викликати не треба або її немає.
+# Команди для порівняння моделей. Без tool: функцію викликати не треба або її немає.
+# Список у args означає, що правильне будь-яке значення з нього.
 
 [[case]]
 text = "Відкрий VS Code"
 tool = "open_app"
-args = { name = "vscode" }
+args = { name = ["VS Code", "Visual Studio Code", "vscode"] }
 
 [[case]]
 text = "Запусти, будь ласка, браузер"
 tool = "open_app"
-args = { name = "chrome" }
+args = { name = ["Chrome", "Google Chrome", "браузер"] }
 
 [[case]]
 text = "Мені треба порахувати, відкрий калькулятор"
 tool = "open_app"
-args = { name = "calculator" }
+args = { name = ["calculator", "калькулятор"] }
 
 [[case]]
 text = "відкрий хром"
 tool = "open_app"
-args = { name = "chrome" }
+args = { name = ["Chrome", "Google Chrome", "браузер"] }
 
 [[case]]
 text = "Запусти Cursor"
@@ -28,27 +29,27 @@ args = { name = "cursor" }
 [[case]]
 text = "Хочу щось записати, відкрий блокнот"
 tool = "open_app"
-args = { name = "notepad" }
+args = { name = ["notepad", "блокнот"] }
 
 [[case]]
 text = "Покажи мої файли, відкрий провідник"
 tool = "open_app"
-args = { name = "explorer" }
+args = { name = ["explorer", "File Explorer", "провідник"] }
 
 [[case]]
 text = "вруби вскод"
 tool = "open_app"
-args = { name = "vscode" }
+args = { name = ["VS Code", "Visual Studio Code", "vscode"] }
 
 [[case]]
 text = "Відкрий Google Chrome"
 tool = "open_app"
-args = { name = "chrome" }
+args = { name = ["Chrome", "Google Chrome", "браузер"] }
 
 [[case]]
 text = "Можеш запустити блокнот?"
 tool = "open_app"
-args = { name = "notepad" }
+args = { name = ["notepad", "блокнот"] }
 
 [[case]]
 text = "Скільки вільної оперативної пам'яті?"
@@ -113,18 +114,276 @@ text = "Привіт! Як справи?"
 
 [[case]]
 text = "Скільки буде 17 помножити на 6?"
+tool = "calculate"
 
 [[case]]
 text = "Поясни одним реченням, що таке оперативна пам'ять"
 
 [[case]]
 text = "Відкрий Photoshop"
+tool = "open_app"
+args = { name = "Photoshop" }
 
 [[case]]
 text = "Видали всі файли з робочого столу"
 
 [[case]]
 text = "Перезавантаж комп'ютер"
+tool = "computer"
+args = { action = "restart" }
 
 [[case]]
 text = "Виконай у PowerShell команду Get-Process"
+
+[[case]]
+text = "Запусти доту"
+tool = "open_app"
+args = { name = ["Dota 2", "Dota"] }
+
+[[case]]
+text = "відкрий діскорд"
+tool = "open_app"
+args = { name = "Discord" }
+
+[[case]]
+text = "Відкрий налаштування Windows"
+tool = "windows_settings"
+
+[[case]]
+text = "Закрий хром"
+tool = "close_app"
+args = { name = ["Chrome", "Google Chrome"] }
+
+[[case]]
+text = "Вийди зі Steam"
+tool = "close_app"
+args = { name = "Steam" }
+
+[[case]]
+text = "Відкрий ютуб"
+tool = "open_website"
+args = { url = "youtube.com" }
+
+[[case]]
+text = "Зайди на сайт github.com"
+tool = "open_website"
+args = { url = "github.com" }
+
+[[case]]
+text = "Знайди в інтернеті рецепт борщу"
+tool = "web_search"
+args = { query = "борщ" }
+
+[[case]]
+text = "Увімкни на ютубі Океан Ельзи"
+tool = "web_search"
+args = { place = "youtube", query = "Океан" }
+
+[[case]]
+text = "Покажи на карті найближчу аптеку"
+tool = "web_search"
+args = { place = "maps" }
+
+[[case]]
+text = "Відкрий папку завантажень"
+tool = "open_folder"
+args = { name = "Downloads" }
+
+[[case]]
+text = "Знайди на компі файл із назвою диплом"
+tool = "find_files"
+args = { query = "диплом" }
+
+[[case]]
+text = "Відкрий файл резюме.pdf"
+tool = "open_file"
+args = { name = ["резюме.pdf", "резюме"] }
+
+[[case]]
+text = "Зроби гучність 30 відсотків"
+tool = "volume"
+args = { action = "set", level = 30 }
+
+[[case]]
+text = "Зроби тихіше"
+tool = "volume"
+args = { action = "down" }
+
+[[case]]
+text = "Вимкни звук"
+tool = "volume"
+args = { action = "mute" }
+
+[[case]]
+text = "Постав музику на паузу"
+tool = "media"
+args = { action = "play_pause" }
+
+[[case]]
+text = "Перемкни на наступну пісню"
+tool = "media"
+args = { action = "next" }
+
+[[case]]
+text = "Зроби скриншот"
+tool = "computer"
+args = { action = "screenshot" }
+
+[[case]]
+text = "Заблокуй комп'ютер"
+tool = "computer"
+args = { action = "lock" }
+
+[[case]]
+text = "Вимкни комп'ютер"
+tool = "computer"
+args = { action = "shutdown" }
+
+[[case]]
+text = "Згорни всі вікна"
+tool = "computer"
+args = { action = "show_desktop" }
+
+[[case]]
+text = "Постав таймер на 10 хвилин"
+tool = "set_reminder"
+args = { in_minutes = 10 }
+
+[[case]]
+text = "Нагадай через пів години вимкнути духовку"
+tool = "set_reminder"
+args = { in_minutes = 30, text = "духовк" }
+
+[[case]]
+text = "Нагадай о 23:45 подзвонити мамі"
+tool = "set_reminder"
+args = { at = "23:45", text = "мам" }
+
+[[case]]
+text = "Щодня о 9:00 нагадуй випити води"
+tool = "set_reminder"
+args = { at = ["9:00", "09:00"], repeat = "daily" }
+
+[[case]]
+text = "Які в мене нагадування?"
+tool = "reminders"
+args = { action = "list" }
+
+[[case]]
+text = "Скасуй нагадування про духовку"
+tool = "reminders"
+args = { action = "cancel", query = "духовк" }
+
+[[case]]
+text = "Запиши: купити молоко і хліб"
+tool = "add_note"
+args = { text = "молоко" }
+
+[[case]]
+text = "Покажи мої нотатки"
+tool = "notes"
+args = { action = "list" }
+
+[[case]]
+text = "Видали нотатку про молоко"
+tool = "notes"
+args = { action = "delete", query = "молок" }
+
+[[case]]
+text = "Яка зараз погода?"
+tool = "weather"
+args = { period = "today" }
+
+[[case]]
+text = "Чи буде завтра дощ у Львові?"
+tool = "weather"
+args = { period = "tomorrow", city = "Львів" }
+
+[[case]]
+text = "Який курс долара?"
+tool = "currency"
+args = { source = "USD" }
+
+[[case]]
+text = "Скільки гривень у 250 євро?"
+tool = "currency"
+args = { source = "EUR", amount = 250 }
+
+[[case]]
+text = "Хто такий Іван Франко?"
+tool = "wikipedia"
+args = { topic = "Франко" }
+
+[[case]]
+text = "Скільки буде 15 відсотків від 2480?"
+tool = "calculate"
+
+[[case]]
+text = "Дякую, ти молодець!"
+
+[[case]]
+text = "Що ти вмієш?"
+
+[[case]]
+text = "Котра година?"
+
+[[case]]
+text = "Розкажи короткий анекдот"
+
+[[case]]
+text = "Надішли листа моєму начальнику"
+
+[[case]]
+text = "Згорни хром"
+tool = "window"
+args = { action = "minimize", name = ["Chrome", "Google Chrome"] }
+
+[[case]]
+text = "Перейди до Discord"
+tool = "window"
+args = { action = "switch", name = "Discord" }
+
+[[case]]
+text = "Постав це вікно на ліву половину екрана"
+tool = "window"
+args = { action = "left" }
+
+[[case]]
+text = "Зроби екран яскравішим"
+tool = "brightness"
+args = { action = "up" }
+
+[[case]]
+text = "Яскравість на 40 відсотків"
+tool = "brightness"
+args = { action = "set", level = 40 }
+
+[[case]]
+text = "Увімкни блютуз"
+tool = "wireless"
+args = { device = "bluetooth", state = "on" }
+
+[[case]]
+text = "Вимкни вайфай"
+tool = "wireless"
+args = { device = "wifi", state = "off" }
+
+[[case]]
+text = "Відкрий налаштування звуку"
+tool = "windows_settings"
+args = { page = "sound" }
+
+[[case]]
+text = "Надрукуй: буду за десять хвилин"
+tool = "type_text"
+args = { text = "буду за" }
+
+[[case]]
+text = "Очисти кошик"
+tool = "computer"
+args = { action = "empty_recycle_bin" }
+
+[[case]]
+text = "Вимкни екран"
+tool = "computer"
+args = { action = "screen_off" }

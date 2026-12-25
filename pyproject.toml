@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jarvis"
-version = "0.1.0"
+version = "0.2.0"
 description = "Локальний голосовий і текстовий помічник для Windows"
 requires-python = ">=3.13"
 dependencies = [
@@ -14,6 +14,8 @@ dependencies = [
     "psutil==7.2.2",
     "customtkinter==6.0.0",
     "tomlkit==0.15.3",
+    "pycaw==20260927; sys_platform == 'win32'",
+    "winrt-windows-devices-radios==4!10.0.28000.3231; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

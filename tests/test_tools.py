@@ -8,11 +8,16 @@ import pytest
 
 from jarvis.config import AppConfig, WebConfig, load_config
 from jarvis.executor import Executor
-from jarvis.tools import build_tools, system
-from jarvis.tools.system import open_app_tool, system_info_tool
+from jarvis.tools import build_tools, programs
+from jarvis.tools.programs import Catalog
+from jarvis.tools.system import system_info_tool
 from jarvis.tools.web import check_url_tool
 
 ROOT = Path(__file__).parents[1]
+
+
+def open_app_tool(apps):
+    return programs.open_app_tool(Catalog(apps, start_menu=False))
 
 
 async def never(tool, args):
@@ -26,7 +31,7 @@ def run(tool, **arguments):
 @pytest.fixture
 def launched(monkeypatch):
     calls = []
-    monkeypatch.setattr(system.subprocess, "Popen", lambda args, **kw: calls.append((args, kw)))
+    monkeypatch.setattr(programs.subprocess, "Popen", lambda args, **kw: calls.append((args, kw)))
     return calls
 
 
@@ -38,10 +43,10 @@ def test_open_app_starts_only_configured_program(launched):
     assert "shell" not in options
 
 
-@pytest.mark.parametrize("name", ["cmd", "powershell.exe", "py; calc", "", "C:\\x.exe"])
+@pytest.mark.parametrize("name", ["cmd", "powershell.exe", "calc", "", "C:\\x.exe"])
 def test_open_app_rejects_everything_else(launched, name):
     tool = open_app_tool({"py": AppConfig(title="Python", path=sys.executable)})
-    assert run(tool, name=name).status == "rejected"
+    assert run(tool, name=name).status in ("rejected", "error")
     assert launched == []
 
 
@@ -137,6 +142,11 @@ def test_check_url_does_not_follow_redirects(monkeypatch):
 def test_shipped_config_and_tools():
     config = load_config(ROOT / "config.toml")
     assert config.memory.path == ROOT / "data" / "jarvis.db"
-    schemas = Executor(build_tools(config)).schemas()
-    assert [s["function"]["name"] for s in schemas] == ["open_app", "system_info", "check_url"]
-    assert schemas[0]["function"]["parameters"]["properties"]["name"]["enum"] == list(config.apps)
+    tools = build_tools(config)
+    assert len({tool.name for tool in tools}) == len(tools) == 25
+    assert all(tool.title for tool in tools)
+    for schema in Executor(tools).schemas():
+        # Малій моделі потрібні прості схеми без варіантів із null.
+        assert "anyOf" not in str(schema) and "$ref" not in str(schema)
+    # Опис функцій не створює базу: її відкриває лише перше звернення.
+    assert not any(tool.needs_confirmation(None) for tool in tools if tool.dangerous is False)

@@ -140,3 +140,20 @@ def test_hold_detector():
 def test_speakable(text, expected):
     names = {"GitHub": "гітхаб", "com": "ком", "Google": "гугл", "Google Chrome": "гугл хром"}
     assert speakable(text, names) == expected
+
+
+def test_reminder_waits_for_the_current_answer(fake_ollama):
+    channel, _, tts = make(fake_ollama)
+    fake_ollama.say("Вітаю!")
+
+    async def scenario():
+        turns = asyncio.create_task(channel.run())
+        channel.key_down()
+        channel.key_up()
+        await asyncio.sleep(0)
+        await channel.announce("Нагадую: чай.")
+        await channel.wait_speech()
+        turns.cancel()
+
+    asyncio.run(scenario())
+    assert tts.spoken == ["Вітаю!", "Нагадую: чай."]

@@ -18,22 +18,24 @@ from jarvis.core import Assistant
 from jarvis.executor import Executor
 from jarvis.llm import LLM, LLMError
 from jarvis.memory import Memory
+from jarvis.store import Store
 from jarvis.tools import build_tools
 
 
 async def _main(config: Config, voice: bool) -> None:
     llm = LLM(config.llm)
     await llm.check()
-    memory = Memory(config.memory.path)
+    memory, store = Memory(config.memory.path), Store(config.memory.path)
     try:
         assistant = Assistant(
-            llm, Executor(build_tools(config)), memory, config.memory.history_exchanges
+            llm, Executor(build_tools(config, store)), memory, config.memory.history_exchanges
         )
         if voice:
-            await run_voice(assistant, config)
+            await run_voice(assistant, config, store)
         else:
-            await run_console(assistant)
+            await run_console(assistant, store)
     finally:
+        store.close()
         memory.close()
 
 

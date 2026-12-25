@@ -1,0 +1,225 @@
+"""Керування вікнами, екраном, бездротовим зв'язком і введенням тексту."""
+
+import asyncio
+import os
+import re
+from typing import Literal
+
+from pydantic import Field
+
+from jarvis import windows
+from jarvis.executor import Tool, ToolArgs, ToolError
+from jarvis.tools.programs import Catalog, program_windows
+
+STEP = 20
+
+
+class WindowArgs(ToolArgs):
+    action: Literal["switch", "minimize", "maximize", "restore", "left", "right"] = Field(
+        description="switch: перейти до вікна, minimize: згорнути, maximize: на весь екран, "
+        "restore: звичайний розмір, left або right: на половину екрана ліворуч чи праворуч"
+    )
+    name: str | None = Field(
+        None, max_length=100, description="Назва програми. Без неї: поточне вікно"
+    )
+
+
+_WINDOW_ANSWERS = {
+    "switch": "Перемикаю.",
+    "minimize": "Згорнув.",
+    "maximize": "Розгорнув на весь екран.",
+    "restore": "Повернув звичайний розмір.",
+    "left": "Поставив ліворуч.",
+    "right": "Поставив праворуч.",
+}
+
+
+def window_tool(catalog: Catalog) -> Tool:
+    def work(args: WindowArgs) -> str:
+        if args.name:
+            title, found = program_windows(catalog, args.name)
+            if not found:
+                raise ToolError(f"Відкритих вікон програми {title} немає.")
+            window = found[0]
+        elif (window := windows.active()) is None:
+            raise ToolError("Немає активного вікна. Назвіть програму.")
+        windows.arrange(window, args.action)
+        return _WINDOW_ANSWERS[args.action]
+
+    async def run(args: WindowArgs) -> str:
+        return await asyncio.to_thread(work, args)
+
+    return Tool(
+        name="window",
+        title="Керувати вікнами",
+        description="Керує вікном уже відкритої програми: перейти, згорнути, розгорнути, "
+        "поставити збоку.",
+        args=WindowArgs,
+        run=run,
+        direct=True,
+    )
+
+
+class BrightnessArgs(ToolArgs):
+    action: Literal["set", "up", "down", "get"] = Field(
+        description="set: точне значення, up: яскравіше, down: темніше, get: дізнатися"
+    )
+    level: int | None = Field(None, ge=0, le=100, description="Відсотки для set, up або down")
+
+
+def new_level(action: str, level: int | None, current: int, step: int) -> int:
+    if action == "set":
+        if level is None:
+            raise ToolError("Не вказано рівень.")
+        return level
+    change = level or step
+    return max(0, min(100, current + change if action == "up" else current - change))
+
+
+def brightness_tool() -> Tool:
+    def work(args: BrightnessArgs) -> str:
+        try:
+            current = windows.brightness()
+            if args.action == "get":
+                return f"Яскравість {current}%."
+            # Нуль на деяких екранах вимикає підсвічування повністю.
+            level = max(5, new_level(args.action, args.level, current, STEP))
+            windows.set_brightness(level)
+        except OSError as error:
+            raise ToolError("Цей екран не дає змінювати яскравість програмно.") from error
+        return f"Яскравість {level}%."
+
+    async def run(args: BrightnessArgs) -> str:
+        return await asyncio.to_thread(work, args)
+
+    return Tool(
+        name="brightness",
+        title="Яскравість екрана",
+        description="Змінює або показує яскравість екрана ноутбука.",
+        args=BrightnessArgs,
+        run=run,
+        direct=True,
+    )
+
+
+class WirelessArgs(ToolArgs):
+    device: Literal["wifi", "bluetooth"]
+    state: Literal["on", "off"] = Field(description="on: увімкнути, off: вимкнути")
+
+
+_WIRELESS = {"wifi": "вайфай", "bluetooth": "блютуз"}
+
+
+async def _switch_radio(device: str, on: bool) -> None:
+    from winrt.windows.devices.radios import Radio, RadioAccessStatus, RadioKind, RadioState
+
+    kind = RadioKind.WI_FI if device == "wifi" else RadioKind.BLUETOOTH
+    if await Radio.request_access_async() != RadioAccessStatus.ALLOWED:
+        raise ToolError("Windows не дозволила керувати бездротовим зв'язком.")
+    radios = [radio for radio in await Radio.get_radios_async() if radio.kind == kind]
+    if not radios:
+        raise ToolError(f"На цьому ПК немає пристрою {_WIRELESS[device]}.")
+    state = RadioState.ON if on else RadioState.OFF
+    for radio in radios:
+        if await radio.set_state_async(state) != RadioAccessStatus.ALLOWED:
+            raise ToolError(f"Windows не дала змінити {_WIRELESS[device]}.")
+
+
+def wireless_tool() -> Tool:
+    async def run(args: WirelessArgs) -> str:
+        try:
+            await _switch_radio(args.device, args.state == "on")
+        except (ImportError, OSError) as error:
+            raise ToolError("Не вдалося змінити стан бездротового зв'язку.") from error
+        return f"{'Увімкнув' if args.state == 'on' else 'Вимкнув'} {_WIRELESS[args.device]}."
+
+    return Tool(
+        name="wireless",
+        title="Wi-Fi і Bluetooth",
+        description="Вмикає або вимикає Wi-Fi чи Bluetooth.",
+        args=WirelessArgs,
+        run=run,
+        # Без зв'язку можуть зупинитися завантаження, навушники, миша чи клавіатура.
+        dangerous=lambda args: args.state == "off",
+        question=lambda args: (
+            f"Вимкнути {'Wi-Fi' if args.device == 'wifi' else 'Bluetooth'}? "
+            "Пристрої та програми, які ним користуються, втратять зв'язок."
+        ),
+        direct=True,
+    )
+
+
+_PAGES = {
+    "main": "",
+    "wifi": "network-wifi",
+    "bluetooth": "bluetooth",
+    "sound": "sound",
+    "display": "display",
+    "night_light": "nightlight",
+    "notifications": "notifications",
+    "battery": "batterysaver",
+    "storage": "storagesense",
+    "apps": "appsfeatures",
+    "startup": "startupapps",
+    "background": "personalization-background",
+    "theme": "colors",
+    "language": "regionlanguage",
+    "date_time": "dateandtime",
+    "printers": "printers",
+    "mouse": "mousetouchpad",
+    "microphone": "privacy-microphone",
+    "update": "windowsupdate",
+}
+
+
+class SettingsArgs(ToolArgs):
+    page: Literal[tuple(_PAGES)] = Field("main", description="Розділ; main: головна сторінка")
+
+
+def windows_settings_tool() -> Tool:
+    async def run(args: SettingsArgs) -> str:
+        try:
+            os.startfile(f"ms-settings:{_PAGES[args.page]}")
+        except OSError as error:
+            raise ToolError("Не вдалося відкрити налаштування.") from error
+        return "Відкриваю налаштування."
+
+    return Tool(
+        name="windows_settings",
+        title="Відкривати налаштування Windows",
+        description="Відкриває налаштування Windows на потрібному розділі. Сама нічого не змінює.",
+        args=SettingsArgs,
+        run=run,
+        direct=True,
+    )
+
+
+class TypeTextArgs(ToolArgs):
+    text: str = Field(min_length=1, max_length=2000, description="Текст, який треба ввести")
+
+
+def printable(text: str) -> str:
+    """Без Enter і Tab: набраний текст не може сам відправитися або виконатися як команда."""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\s]+", " ", text).strip()
+
+
+def type_text_tool() -> Tool:
+    async def run(args: TypeTextArgs) -> str:
+        text = printable(args.text)
+        if not text:
+            raise ToolError("Немає тексту для введення.")
+        window = await asyncio.to_thread(windows.active)
+        if window is None:
+            raise ToolError("Спершу клацніть у вікні, куди вводити текст.")
+        await asyncio.to_thread(windows.type_text, text)
+        return "Набрав."
+
+    return Tool(
+        name="type_text",
+        title="Набирати текст",
+        description="Друкує продиктований текст в активному вікні, замість клавіатури. "
+        "Лише коли просять надрукувати, набрати або ввести.",
+        args=TypeTextArgs,
+        run=run,
+        direct=True,
+    )

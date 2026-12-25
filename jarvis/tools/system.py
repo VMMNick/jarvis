@@ -1,57 +1,14 @@
-"""Відкриття програм і стан ПК."""
+"""Стан ПК."""
 
 import asyncio
-import os
 import subprocess
 import time
-from pathlib import Path
-from typing import Annotated
 
 import psutil
-from pydantic import AfterValidator, Field, create_model
 
-from jarvis.config import AppConfig
-from jarvis.executor import Tool, ToolArgs, ToolError
+from jarvis.executor import Tool, ToolArgs
 
 _GB = 1024**3
-
-
-def open_app_tool(apps: dict[str, AppConfig]) -> Tool:
-    def known(name: str) -> str:
-        if name not in apps:
-            raise ValueError(f"дозволені лише: {', '.join(apps)}")
-        return name
-
-    name_type = Annotated[str, AfterValidator(known), Field(json_schema_extra={"enum": list(apps)})]
-    args_type = create_model("OpenAppArgs", __base__=ToolArgs, name=(name_type, ...))
-
-    async def run(args) -> str:
-        app = apps[args.name]
-        path = Path(os.path.expandvars(app.path))
-        if not path.is_absolute() or not path.is_file():
-            raise ToolError(
-                f"Не знайдено файл програми «{app.title}»: {path}. Виправте config.toml."
-            )
-        try:
-            # Список аргументів без shell: рядок ніколи не потрапляє в cmd чи PowerShell.
-            subprocess.Popen(  # noqa: ASYNC220
-                [str(path), *app.args],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        except OSError as error:
-            raise ToolError(f"Не вдалося запустити «{app.title}»: {error}") from error
-        return f"Програму «{app.title}» запущено."
-
-    titles = "; ".join(f"{name}: {app.title}" for name, app in apps.items())
-    return Tool(
-        name="open_app",
-        description=f"Відкриває програму на цьому ПК. Доступні програми: {titles}. Інших немає.",
-        args=args_type,
-        run=run,
-        direct=True,
-    )
 
 
 class SystemInfoArgs(ToolArgs):
@@ -64,6 +21,7 @@ def system_info_tool() -> Tool:
 
     return Tool(
         name="system_info",
+        title="Стан ПК",
         description=(
             "Повертає поточний стан цього ПК: процесор, оперативна пам'ять, місце на дисках, "
             "відеокарта, батарея, час роботи."
@@ -109,6 +67,7 @@ def _gpu_info() -> str | None:
             text=True,
             timeout=5,
             check=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         name, load, used, total, temperature = result.stdout.splitlines()[0].split(", ")
     except (OSError, subprocess.SubprocessError, IndexError, ValueError):

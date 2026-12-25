@@ -31,6 +31,18 @@ class WebConfig(_Section):
     allow_local: list[str] = []
 
 
+class ProgramsConfig(_Section):
+    start_menu: bool = True
+
+
+class FilesConfig(_Section):
+    folders: list[str] = ["Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music"]
+
+
+class WeatherConfig(_Section):
+    city: str = Field("Київ", min_length=1)
+
+
 class VoiceConfig(_Section):
     hotkey: str = "<ctrl>+<shift>+<space>"
 
@@ -62,6 +74,9 @@ class Config(_Section):
     llm: LLMConfig
     memory: MemoryConfig = MemoryConfig()
     web: WebConfig = WebConfig()
+    programs: ProgramsConfig = ProgramsConfig()
+    files: FilesConfig = FilesConfig()
+    weather: WeatherConfig = WeatherConfig()
     voice: VoiceConfig = VoiceConfig()
     stt: STTConfig = STTConfig()
     tts: TTSConfig = TTSConfig()

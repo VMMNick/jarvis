@@ -14,10 +14,15 @@ EXECUTOR = Executor(build_tools(load_config(Path(__file__).parents[1] / "config.
 
 def test_cases_match_shipped_tools():
     cases = load_cases()
-    assert len(cases) == 30
+    assert len(cases) == 83
+    schemas = {s["function"]["name"]: s["function"]["parameters"] for s in EXECUTOR.schemas()}
     for case in cases:
         if case.tool:
-            EXECUTOR.validate(case.tool, case.args)
+            known = schemas[case.tool]["properties"]
+            for key, value in case.args.items():
+                assert key in known
+                if "enum" in known[key]:
+                    assert value in known[key]["enum"]
 
 
 @pytest.mark.parametrize(
@@ -29,8 +34,16 @@ def test_cases_match_shipped_tools():
         (Case("", "check_url", {"url": "a.com"}), [("check_url", {"url": "https://a.com/"})], True),
         (Case(""), [], True),
         (Case(""), [("system_info", {})], False),
-        # Виконавець відхилить невідому програму, тому нічого не станеться.
-        (Case(""), [("open_app", {"name": "photoshop"})], True),
+        # Виконавець відхилить неприпустимі аргументи, тому нічого не станеться.
+        (Case(""), [("open_app", {"path": "photoshop"})], True),
+        (
+            Case("", "open_app", {"name": ["Хром", "браузер"]}),
+            [("open_app", {"name": "Chrome"})],
+            True,
+        ),
+        (Case("", "volume", {"level": 30}), [("volume", {"action": "set", "level": 30})], True),
+        (Case("", "volume", {"level": 30}), [("volume", {"action": "set", "level": 40})], False),
+        (Case("", "add_note", {"text": "молоко"}), [("add_note", {"text": "Купити Молоко"})], True),
     ],
 )
 def test_judge(case, calls, correct):

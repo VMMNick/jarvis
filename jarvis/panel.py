@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from jarvis import launcher
 from jarvis.config import Config, TTSConfig, load_config
 from jarvis.settings import app_key, hotkey_from_keys, hotkey_title, local_addresses, save
+from jarvis.windows import is_known_folder
 
 VOICES = {
     "Тетяна": "uk_UA-tetiana-high",
@@ -233,6 +234,7 @@ class Panel(ctk.CTk):
         self._voice_page(config)
         self._speech_page(config)
         self._apps_page(config)
+        self._data_page(config)
         self._model_page(config)
         self._sites_page(config)
         self._footer()
@@ -310,14 +312,43 @@ class Panel(ctk.CTk):
 
     def _apps_page(self, config: Config) -> None:
         page = self._page("Програми")
+        self._start_menu = ctk.CTkSwitch(
+            self._row(
+                page,
+                "Програми й ігри з меню «Пуск»",
+                "Якщо вимкнути, Jarvis відкриватиме лише те, що є в списку нижче.",
+            ),
+            text="",
+            width=48,
+        )
+        if config.programs.start_menu:
+            self._start_menu.select()
+        self._start_menu.pack()
         card = self._card(
-            page, "Дозволені програми", "Jarvis може відкрити тільки те, що є в цьому списку."
+            page,
+            "Власний список",
+            "Програми, яких немає в меню «Пуск», або з іншим шляхом. Цей список важливіший.",
         )
         self._apps = Pairs(card, ("Назва", "Шлях до .exe"), (170, 250), browse=True)
         for key, app in config.apps.items():
             self._apps.add(app.title, app.path, key)
         self._apps.pack(fill="x", padx=16)
         self._add_button(card, "Додати програму", self._add_app)
+
+    def _data_page(self, config: Config) -> None:
+        page = self._page("Погода й файли")
+        self._city = ctk.CTkEntry(
+            self._row(page, "Ваше місто", "Для запитів на кшталт «Яка погода?»."), width=230
+        )
+        self._city.insert(0, config.weather.city)
+        self._city.pack()
+        card = self._card(
+            page,
+            "Папки для пошуку файлів",
+            "По одній у рядку. Desktop, Documents, Downloads, Pictures, Videos і Music є "
+            "стандартними папками, для інших укажіть повний шлях.",
+        )
+        self._folders = self._textbox(card, "\n".join(config.files.folders), 150)
 
     def _model_page(self, config: Config) -> None:
         page = self._page("Мовна модель")
@@ -505,6 +536,9 @@ class Panel(ctk.CTk):
                 "timeout_seconds": self._web_timeout.value(),
                 "allow_local": local_addresses(self._local.get("1.0", "end")),
             },
+            "programs": {"start_menu": bool(self._start_menu.get())},
+            "files": {"folders": self._collect_folders()},
+            "weather": {"city": self._collect_city()},
             "voice": {"hotkey": self._hotkey.value()},
             "stt": {
                 "model": self._stt_model.value(),
@@ -520,6 +554,19 @@ class Panel(ctk.CTk):
             },
             "apps": self._collect_apps(),
         }
+
+    def _collect_folders(self) -> list[str]:
+        folders = [line.strip().strip('"') for line in self._folders.get("1.0", "end").splitlines()]
+        folders = [folder for folder in folders if folder]
+        for folder in folders:
+            if not is_known_folder(folder) and not Path(os.path.expandvars(folder)).is_dir():
+                raise InvalidSettings(f"Погода й файли: папки «{folder}» немає.")
+        return folders
+
+    def _collect_city(self) -> str:
+        if city := self._city.get().strip():
+            return city
+        raise InvalidSettings("Погода й файли: укажіть місто.")
 
     def _compute(self) -> str:
         device, compute_type = self._compute_type

@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 log = logging.getLogger(__name__)
 
@@ -17,6 +17,14 @@ class ToolArgs(BaseModel):
     """Базовий клас аргументів: зайві поля заборонені."""
 
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _without_blanks(cls, data: Any) -> Any:
+        """Мала модель пише null або "" там, де аргумент треба було пропустити."""
+        if isinstance(data, Mapping):
+            return {key: value for key, value in data.items() if value not in (None, "", "null")}
+        return data
 
 
 class ToolError(Exception):
@@ -29,10 +37,15 @@ class Tool:
     description: str
     args: type[ToolArgs]
     run: Callable[[Any], Awaitable[str]]
-    dangerous: bool = False
+    # Небезпечна дія чекає на підтвердження; рішення може залежати від аргументів.
+    dangerous: bool | Callable[[Any], bool] = False
+    # Запитання для вікна підтвердження зрозумілими словами.
+    question: Callable[[Any], str] | None = None
     # Результат уже є готовою відповіддю: у голосовому режимі модель не переказує його,
     # і відповідь звучить на секунду швидше.
     direct: bool = False
+    # Коротка назва для вікон, зрозуміла користувачеві.
+    title: str = ""
 
     def schema(self) -> dict[str, Any]:
         """Опис функції у форматі, який приймає Ollama."""
@@ -43,6 +56,7 @@ class Tool:
         parameters.setdefault("properties", {})
         for prop in parameters["properties"].values():
             prop.pop("title", None)
+            _simplify_optional(prop)
         return {
             "type": "function",
             "function": {
@@ -51,6 +65,24 @@ class Tool:
                 "parameters": parameters,
             },
         }
+
+    def needs_confirmation(self, args: ToolArgs) -> bool:
+        return self.dangerous(args) if callable(self.dangerous) else self.dangerous
+
+    def confirmation(self, args: ToolArgs) -> str:
+        if self.question:
+            return self.question(args)
+        return f"Дозволити дію «{self.title or self.name}»?"
+
+
+def _simplify_optional(prop: dict[str, Any]) -> None:
+    """{"anyOf": [тип, null], "default": null} -> тип: менше тексту й помилок у малої моделі."""
+    options = [item for item in prop.get("anyOf", []) if item != {"type": "null"}]
+    if len(options) == 1:
+        del prop["anyOf"]
+        prop.update(options[0])
+    if prop.get("default", ...) is None:
+        del prop["default"]
 
 
 @dataclass(frozen=True)
@@ -93,9 +125,9 @@ class Executor:
             tool, args = self.validate(name, arguments)
         except ToolError as error:
             return ToolResult("rejected", str(error))
-        if tool.dangerous and not await confirm(tool, args):
-            return ToolResult("declined", "Користувач не підтвердив дію.")
         try:
+            if tool.needs_confirmation(args) and not await confirm(tool, args):
+                return ToolResult("declined", "Користувач не підтвердив дію.")
             return ToolResult("ok", await tool.run(args))
         except ToolError as error:
             return ToolResult("error", str(error))
