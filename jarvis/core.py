@@ -1,5 +1,6 @@
 """Ядро: запит -> модель -> функція -> відповідь."""
 
+import re
 from datetime import datetime
 
 from jarvis.executor import Confirm, Executor
@@ -24,6 +25,14 @@ _PROMPT = """\
 
 Зараз {now}."""
 
+
+# Мала модель інколи пише «Відкриваю...», але функцію не викликає.
+_EMPTY_PROMISE = re.compile(r"\b(відкриваю|запускаю|перевіряю)\b", re.IGNORECASE)
+
+_REMINDER = (
+    "Ти не викликав функцію, тому нічого не відбулося. "
+    "Виклич потрібну функцію зараз або скажи, що не вмієш цього."
+)
 
 _SPOKEN = """
 
@@ -58,11 +67,22 @@ class Assistant:
         ]
         exchange: list[dict] = [{"role": "user", "content": text}]
         answer = "Не вдалося завершити запит: модель викликала забагато функцій поспіль."
+        reminder: list[dict] = []
         for _ in range(MAX_STEPS):
-            reply = await self._llm.chat(context + exchange, self._executor.schemas())
+            reply = await self._llm.chat(context + exchange + reminder, self._executor.schemas())
             if not reply.tool_calls:
                 answer = (reply.content or "").strip() or "Модель повернула порожню відповідь."
-                break
+                if len(exchange) > 1 or not _EMPTY_PROMISE.search(answer):
+                    break
+                if reminder:
+                    answer = "Не вдалося виконати команду. Спробуйте сказати її інакше."
+                    break
+                reminder = [
+                    {"role": "assistant", "content": answer},
+                    {"role": "user", "content": _REMINDER},
+                ]
+                continue
+            reminder = []
             exchange.append(reply.model_dump(exclude_none=True, exclude={"thinking"}))
             results = []
             for call in reply.tool_calls:

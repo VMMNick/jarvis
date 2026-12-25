@@ -129,6 +129,32 @@ def test_direct_result_skips_second_request_when_spoken(fake_ollama, spoken, req
     assert len(fake_ollama.requests) == requests
 
 
+def test_promise_without_call_is_retried(fake_ollama):
+    opened = []
+
+    async def run(args):
+        opened.append(args.text)
+        return "Програму запущено."
+
+    executor = Executor([Tool("open", "Відкриває", EchoArgs, run)])
+    memory = Memory(":memory:")
+    assistant = Assistant(LLM(fake_ollama.config), executor, memory, 6)
+    fake_ollama.say("Відкриваю Провідник.")
+    fake_ollama.call("open", text="explorer")
+    fake_ollama.say("Провідник відкрито.")
+    answer = asyncio.run(assistant.ask("покажи провідник", "console", no))
+    assert (answer, opened) == ("Провідник відкрито.", ["explorer"])
+    assert "Відкриваю" not in str(memory.history("console", 6, 0))
+
+
+def test_repeated_promise_is_reported_as_failure(fake_ollama):
+    assistant = Assistant(LLM(fake_ollama.config), Executor([]), Memory(":memory:"), 6)
+    fake_ollama.say("Відкриваю Провідник.")
+    fake_ollama.say("Відкриваю Провідник.")
+    answer = asyncio.run(assistant.ask("покажи провідник", "console", no))
+    assert answer.startswith("Не вдалося")
+
+
 def test_ollama_errors_are_readable(fake_ollama):
     assistant, memory, _ = make(fake_ollama)
     with pytest.raises(LLMError, match="Помилка Ollama"):
