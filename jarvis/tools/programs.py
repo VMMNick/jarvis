@@ -142,7 +142,7 @@ class OpenAppArgs(ToolArgs):
     name: str = Field(
         min_length=1,
         max_length=100,
-        description="Назва програми або гри. Іноземні назви пиши латиницею: Discord, Steam, Word",
+        description="Назва програми або гри. Іноземні назви пиши латиницею: Discord, VS Code, Word",
     )
 
 
@@ -159,7 +159,8 @@ def open_app_tool(catalog: Catalog) -> Tool:
     return Tool(
         name="open_app",
         title="Відкривати програми",
-        description="Відкриває встановлену програму або гру. Не для сайтів, папок і файлів.",
+        description="Відкриває встановлену програму або гру, зокрема блокнот, браузер, провідник. "
+        "Не для сайтів, папок і файлів.",
         args=OpenAppArgs,
         run=run,
         direct=True,

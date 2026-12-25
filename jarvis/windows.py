@@ -9,6 +9,14 @@ from pathlib import Path
 
 import psutil
 
+try:
+    from _ctypes import COMError
+except ImportError:  # не Windows
+
+    class COMError(Exception):
+        pass
+
+
 AVAILABLE = sys.platform == "win32"
 
 _WM_CLOSE = 0x0010
@@ -228,12 +236,16 @@ def _brightness_objects(kind: str) -> list:
 
 
 def brightness() -> int:
-    return int(_brightness_objects("WmiMonitorBrightness")[0].CurrentBrightness)
+    screen = _brightness_objects("WmiMonitorBrightness")[0]
+    return int(screen.Properties_.Item("CurrentBrightness").Value)
 
 
 def set_brightness(level: int) -> None:
     for screen in _brightness_objects("WmiMonitorBrightnessMethods"):
-        screen.WmiSetBrightness(1, level)
+        values = screen.Methods_.Item("WmiSetBrightness").InParameters.SpawnInstance_()
+        values.Properties_.Item("Timeout").Value = 1
+        values.Properties_.Item("Brightness").Value = level
+        screen.ExecMethod_("WmiSetBrightness", values)
 
 
 def turn_screen_off() -> None:

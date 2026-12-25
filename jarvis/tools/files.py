@@ -171,7 +171,8 @@ def open_folder_tool() -> Tool:
     return Tool(
         name="open_folder",
         title="Відкривати папки",
-        description="Відкриває стандартну папку Windows, наприклад завантаження.",
+        description="Відкриває одну з папок: завантаження, документи та інші. "
+        "Видаляти й переміщувати файли не вміє.",
         args=OpenFolderArgs,
         run=run,
         direct=True,

@@ -54,7 +54,7 @@ def volume_tool() -> Tool:
     def work(args: VolumeArgs) -> str:
         try:
             return change_volume(args, _speakers())
-        except OSError as error:  # зокрема COMError, якщо немає пристрою
+        except (OSError, windows.COMError) as error:
             raise ToolError("Не вдалося змінити гучність: немає пристрою звуку.") from error
 
     async def run(args: VolumeArgs) -> str:

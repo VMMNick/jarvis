@@ -50,7 +50,7 @@ def check_url_tool(config: WebConfig, transport: httpx.AsyncBaseTransport | None
     return Tool(
         name="check_url",
         title="Перевіряти сайти",
-        description="Перевіряє, чи працює сайт: код відповіді та час. Вміст сторінки не читає.",
+        description="Перевіряє (пінгує), чи працює сайт: код відповіді та час. Нічого не відкриває.",
         args=CheckUrlArgs,
         run=run,
     )

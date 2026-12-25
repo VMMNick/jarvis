@@ -85,7 +85,7 @@ def brightness_tool() -> Tool:
             # Нуль на деяких екранах вимикає підсвічування повністю.
             level = max(5, new_level(args.action, args.level, current, STEP))
             windows.set_brightness(level)
-        except OSError as error:
+        except (OSError, windows.COMError) as error:
             raise ToolError("Цей екран не дає змінювати яскравість програмно.") from error
         return f"Яскравість {level}%."
 
