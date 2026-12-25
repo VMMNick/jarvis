@@ -167,10 +167,11 @@ def arrange(window: Window, action: str) -> None:
         half = (area.right - area.left) // 2
         left = area.left + (half if action == "right" else 0)
         user32.MoveWindow(handle, left, area.top, half, area.bottom - area.top, True)
-    # Windows дозволяє змінити активне вікно лише після натискання клавіші; Alt нічого не робить.
-    user32.keybd_event(0x12, 0, 0, 0)
+    # Windows дозволяє змінити активне вікно лише програмі, яка щойно надіслала введення.
+    # Код 0xFC не відповідає жодній клавіші; Alt тут відкривав би меню й ковтав першу літеру.
+    user32.keybd_event(0xFC, 0, 0, 0)
+    user32.keybd_event(0xFC, 0, _KEY_UP, 0)
     user32.SetForegroundWindow(handle)
-    user32.keybd_event(0x12, 0, _KEY_UP, 0)
 
 
 class _Rect(ctypes.Structure):
