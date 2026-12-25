@@ -408,7 +408,8 @@ def test_weather_uses_home_city():
     text = run(tool).text
     assert asked == ["Одеса"]
     assert "зараз 2 °C" in text and "хмарно" in text and "невеликий дощ" in text
-    assert "п'ятниця 25.12" in run(tool, period="week").text
+    assert "п'ятниця 25.12" in run(tool, day="week").text
+    assert "неділя 27.12" in run(tool, day="sunday").text
 
 
 def test_currency():

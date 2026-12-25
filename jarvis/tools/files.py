@@ -92,7 +92,7 @@ def find_files_tool(folders: list[Path]) -> Tool:
     return Tool(
         name="find_files",
         title="Шукати файли",
-        description="Шукає, де лежать файли з такою назвою. Якщо просять відкрити, потрібен open_file.",
+        description="Показує, де лежать файли з такою назвою, але не відкриває їх.",
         args=FindFilesArgs,
         run=run,
     )
@@ -136,7 +136,7 @@ def open_file_tool(folders: list[Path]) -> Tool:
     return Tool(
         name="open_file",
         title="Відкривати файли",
-        description="Відкриває документ, фото, музику або відео за назвою файлу.",
+        description="Відкриває файл за назвою: документ, фото, музику або відео. Сама його знаходить.",
         args=OpenFileArgs,
         run=run,
         direct=True,
@@ -171,7 +171,7 @@ def open_folder_tool() -> Tool:
         name="open_folder",
         title="Відкривати папки",
         description="Відкриває одну з папок: завантаження, документи та інші. "
-        "Видаляти й переміщувати файли не вміє.",
+        "Не викликай, якщо просять видалити або перемістити файли: цього ти не вмієш.",
         args=OpenFolderArgs,
         run=run,
         direct=True,

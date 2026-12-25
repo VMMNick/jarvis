@@ -49,14 +49,19 @@ _SKY = {
 _DAYS = ("понеділок", "вівторок", "середа", "четвер", "п'ятниця", "субота", "неділя")
 
 
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
 class WeatherArgs(ToolArgs):
     city: str | None = Field(
         None,
         max_length=100,
         description="Місто в називному відмінку, лише якщо користувач його назвав",
     )
-    period: Literal["today", "tomorrow", "week"] = Field(
-        "today", description="today: зараз і сьогодні, tomorrow: завтра, week: на сім днів"
+    day: Literal["today", "tomorrow", "week", *_WEEKDAYS] = Field(
+        "today",
+        description="today: зараз і сьогодні, tomorrow: завтра, week: увесь тиждень, "
+        "або названий день тижня",
     )
 
 
@@ -78,22 +83,21 @@ def weather_tool(config: WeatherConfig, fetch: Fetcher) -> Tool:
             timezone="auto",
             forecast_days=7,
         )
-        return describe_weather(place["name"], data, args.period)
+        return describe_weather(place["name"], data, args.day)
 
     return Tool(
         name="weather",
         title="Погода",
-        description="Погода зараз і прогноз на сьогодні, завтра або тиждень. "
-        f"Без міста показує {config.city}.",
+        description=f"Погода зараз і прогноз на сім днів. Без міста показує {config.city}.",
         args=WeatherArgs,
         run=run,
     )
 
 
-def describe_weather(place: str, data: dict[str, Any], period: str) -> str:
+def describe_weather(place: str, data: dict[str, Any], when: str) -> str:
     daily = data["daily"]
 
-    def day(index: int) -> str:
+    def forecast(index: int) -> str:
         chance = daily["precipitation_probability_max"][index]
         rain = f", імовірність опадів {chance}%" if chance is not None else ""
         return (
@@ -102,19 +106,24 @@ def describe_weather(place: str, data: dict[str, Any], period: str) -> str:
             f"до {daily['temperature_2m_max'][index]:.0f} °C{rain}"
         )
 
-    if period == "week":
-        lines = []
-        for index, text in enumerate(daily["time"]):
-            when = date.fromisoformat(text)
-            lines.append(f"{_DAYS[when.weekday()]} {when:%d.%m}: {day(index)}")
+    dates = [date.fromisoformat(text) for text in daily["time"]]
+    if when == "week":
+        lines = [
+            f"{_DAYS[item.weekday()]} {item:%d.%m}: {forecast(index)}"
+            for index, item in enumerate(dates)
+        ]
         return f"{place}:\n" + "\n".join(lines)
-    if period == "tomorrow":
-        return f"{place}, завтра: {day(1)}."
+    if when == "tomorrow":
+        return f"{place}, завтра: {forecast(1)}."
+    if when in _WEEKDAYS:
+        # Сім днів прогнозу містять кожен день тижня рівно один раз.
+        index = [item.weekday() for item in dates].index(_WEEKDAYS.index(when))
+        return f"{place}, {_DAYS[dates[index].weekday()]} {dates[index]:%d.%m}: {forecast(index)}."
     now = data["current"]
     return (
         f"{place}, зараз {now['temperature_2m']:.0f} °C, "
         f"відчувається як {now['apparent_temperature']:.0f} °C, {_sky(now['weather_code'])}, "
-        f"вітер {now['wind_speed_10m']:.0f} м/с. Протягом дня: {day(0)}."
+        f"вітер {now['wind_speed_10m']:.0f} м/с. Протягом дня: {forecast(0)}."
     )
 
 

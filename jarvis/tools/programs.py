@@ -232,7 +232,7 @@ def close_app_tool(catalog: Catalog) -> Tool:
     return Tool(
         name="close_app",
         title="Закривати програми",
-        description="Закриває відкриту програму.",
+        description="Закриває відкриту програму або гру, виходить з неї.",
         args=CloseAppArgs,
         run=run,
         dangerous=True,

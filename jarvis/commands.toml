@@ -292,12 +292,12 @@ args = { action = "delete", query = "молок" }
 [[case]]
 text = "Яка зараз погода?"
 tool = "weather"
-args = { period = "today" }
+args = { day = "today" }
 
 [[case]]
 text = "Чи буде завтра дощ у Львові?"
 tool = "weather"
-args = { period = "tomorrow", city = "Львів" }
+args = { day = "tomorrow", city = "Львів" }
 
 [[case]]
 text = "Який курс долара?"
@@ -387,3 +387,8 @@ args = { action = "empty_recycle_bin" }
 text = "Вимкни екран"
 tool = "computer"
 args = { action = "screen_off" }
+
+[[case]]
+text = "Яка погода буде в неділю в Одесі?"
+tool = "weather"
+args = { day = "sunday", city = "Одеса" }
