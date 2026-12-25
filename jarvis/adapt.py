@@ -76,6 +76,9 @@ def adapt(
     if device:
         after.setdefault("stt", {})["device"] = device
         after["stt"]["compute_type"] = "int8" if device == "cpu" else "int8_float32"
+        if device == "cpu":
+            # Перша відповідь читає опис усіх функцій: на слабкому процесорі це кілька хвилин.
+            after["llm"]["timeout_seconds"] = max(after["llm"].get("timeout_seconds", 0), 600)
     save(path, before, after)
 
 

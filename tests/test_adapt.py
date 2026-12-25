@@ -39,6 +39,7 @@ def test_models_for_a_pc_without_nvidia(path):
     adapt(path, "qwen3.5:2b", "small", "cpu", having("notepad.exe"))
     config = load_config(path)
     assert config.llm.model == "qwen3.5:2b"
+    assert config.llm.timeout_seconds == 600
     assert (config.stt.model, config.stt.device, config.stt.compute_type) == (
         "small",
         "cpu",
