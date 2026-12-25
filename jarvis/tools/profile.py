@@ -40,6 +40,8 @@ _RECALL = re.compile(
 )
 # Жити, звати, прокидатися, пробудження, лягати, народитися: за звучанням, як у text.words.
 _SINGLE = tuple(words("жив зват прокид пробуд ляга народ"))
+_LIVES = words("живете")[0]
+_MOVED = words("переїха")[0]
 _NOW = set(words("тепер зараз вже уже"))
 _EVERYTHING = re.compile(r"\b(?:все|усе|всі|усі|всього)\b", re.IGNORECASE)
 _ABOUT_SELF = re.compile(
@@ -83,11 +85,16 @@ def recall(text: str, store: Store, memory: Memory) -> str | None:
     return "Ось що я знаю. " + ". ".join(line[0].upper() + line[1:] for line in lines) + "."
 
 
+def _words(text: str) -> list[str]:
+    """«Ви переїхали до Одеси» теж про те, де людина живе."""
+    return [_LIVES if word.startswith(_MOVED) else word for word in words(text)]
+
+
 def _subject(fact: str) -> list[str]:
     """«Ви живете» для «Ви живете в Одесі»: значення тут одне, тому нове замінює старе."""
-    known = [word for word in words(fact) if word not in _NOW]
+    known = [word for word in _words(fact) if word not in _NOW]
     ends = [place for place, word in enumerate(known) if word.startswith(_SINGLE)]
-    return known[: ends[0] + 1] if ends else []
+    return [word[:4] for word in known[: ends[0] + 1]] if ends else []
 
 
 def said_by_user(facts: object, texts: Iterable[str]) -> list[str]:
@@ -190,8 +197,8 @@ def forgets_too_much(query: object, asked: str) -> bool:
 
 def _chosen(facts: list[Fact], query: str) -> list[Fact]:
     """Факт за номером або словами: «де я живу» підходить до «Ви живете в Одесі»."""
-    asked = {word[:4] for word in words(query) if len(word) > 3}
-    scores = [len(asked & {word[:4] for word in words(fact.text)}) for fact in facts]
+    asked = {word[:4] for word in _words(query) if len(word) > 3}
+    scores = [len(asked & {word[:4] for word in _words(fact.text)}) for fact in facts]
     if scores and (best := max(scores)) and scores.count(best) == 1:
         return [facts[scores.index(best)]]
     return choose(facts, query, "Я ще нічого про вас не запам'ятав.")

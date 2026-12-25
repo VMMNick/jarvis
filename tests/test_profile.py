@@ -143,6 +143,37 @@ def test_known_facts_are_told_without_the_model(fake_ollama, question):
     assert fake_ollama.requests == []
 
 
+def test_repeated_old_fact_does_not_come_back(fake_ollama):
+    assistant, store, _ = make(fake_ollama)
+
+    async def talk():
+        facts = []
+        for text, fact in (
+            ("Я живу у Львові", "Ви живете у Львові"),
+            ("Я переїхав до Одеси", "Ви переїхали до Одеси"),
+            ("Мені подобається рок", "Вам подобається рок"),
+        ):
+            facts.append(fact)
+            fake_ollama.call("remember", facts=list(facts))
+            fake_ollama.say("Добре.")
+            await assistant.ask(text, "voice", no)
+
+    asyncio.run(talk())
+    assert texts(store) == ["Ви переїхали до Одеси", "Вам подобається рок"]
+
+
+def test_moving_changes_where_the_user_lives():
+    store = Store(":memory:")
+    for text in ("Ви живете у Львові", "Вас звати Коля"):
+        store.add_fact(text)
+    # Модель часто повторює й відомі факти.
+    facts = ["Ви живете у Львові", "Ви переїхали до Одеси"]
+    assert run(remember_tool(store), facts=facts).status == "ok"
+    assert texts(store) == ["Вас звати Коля", "Ви переїхали до Одеси"]
+    run(forget_tool(store), query="де ви живете")
+    assert texts(store) == ["Вас звати Коля"]
+
+
 def test_one_fact_does_not_erase_everything(fake_ollama):
     assistant, store, _ = make(fake_ollama)
     store.add_fact("Ви живете в Одесі")

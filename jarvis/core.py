@@ -249,7 +249,10 @@ class Assistant:
             for call in reply.tool_calls:
                 name, arguments = call.function.name, call.function.arguments
                 if name == REMEMBER:
-                    arguments = {**arguments, "facts": said_by_user(arguments.get("facts"), said)}
+                    facts = arguments.get("facts")
+                    # Разом із новим модель часто повторює давні факти, зокрема вже змінені.
+                    facts = said_by_user(facts, [text]) or said_by_user(facts, said)
+                    arguments = {**arguments, "facts": facts}
                 if name == SCENARIO and asks_to_stop(text):
                     result = ToolResult("rejected", "Вимкнути сценарій не можна.")
                 elif name in ("open_folder", "open_file") and asks_to_change(text):
