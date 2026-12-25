@@ -50,9 +50,10 @@ _EMPTY_PROMISE = re.compile(
     re.IGNORECASE,
 )
 
-# Прохання відкрити чи закрити щось не може обійтися без функції, хоч би що відповіла модель.
-_LAUNCH_REQUEST = re.compile(
-    r"\b(?:відкрий|відкриєш|відкрити|запусти|запустиш|запустити|вруби|закрий|закрити)\b",
+# Прохання відкрити чи закрити щось і запитання про сайт не можуть обійтися без функції,
+# хоч би що відповіла модель.
+_NEEDS_CALL = re.compile(
+    r"\b(?:відкрий|відкриєш|відкрити|запусти|запустиш|запустити|вруби|закрий|закрити)\b|\w\.(?:com|org|net|io|ua)\b",
     re.IGNORECASE,
 )
 
@@ -109,7 +110,7 @@ class Assistant:
             if not reply.tool_calls:
                 answer = (reply.content or "").strip() or "Модель повернула порожню відповідь."
                 promised = _EMPTY_PROMISE.search(answer)
-                asked = not reminder and _LAUNCH_REQUEST.search(text)
+                asked = not reminder and _NEEDS_CALL.search(text)
                 if len(exchange) > 1 or not (promised or asked):
                     break
                 if reminder:
