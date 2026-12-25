@@ -100,7 +100,7 @@ namespace JarvisSetup
                 // Рядки про завантаження вже показано під час встановлення.
                 var lines = result.Split('\n').Select(line => line.Trim()).Where(line => line != "" && !line.StartsWith("Завантажую"));
                 Show("Jarvis встановлено", string.Join("\n", lines), Green);
-                status.Text = "Ярлик «Jarvis» на робочому столі запускає голос. Утримуйте Ctrl+Shift+Пробіл і говоріть. Решта в меню «Пуск».";
+                status.Text = "Ярлик «Jarvis» на робочому столі запускає його у фоні, з іконкою біля годинника. Утримуйте Ctrl+Shift+Пробіл і говоріть.";
                 Buttons("Запустити Jarvis", Launch, "Закрити", Close);
             }
             catch (Exception error)
@@ -115,8 +115,8 @@ namespace JarvisSetup
 
         void Launch()
         {
-            var python = Path.Combine(folder, ".venv", "Scripts", "python.exe");
-            Process.Start(new ProcessStartInfo(python, "-m jarvis --config \"" + Path.Combine(folder, "config.toml") + "\" --voice --pause")
+            var python = Path.Combine(folder, ".venv", "Scripts", "pythonw.exe");
+            Process.Start(new ProcessStartInfo(python, "-m jarvis --config \"" + Path.Combine(folder, "config.toml") + "\" --tray")
             {
                 WorkingDirectory = folder,
             });

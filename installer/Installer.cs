@@ -241,10 +241,10 @@ namespace JarvisSetup
             Directory.CreateDirectory(MenuFolder);
             var run = "-m jarvis --config \"" + Config + "\" ";
             var pythonw = Path.Combine(folder, ".venv", "Scripts", "pythonw.exe");
-            Shortcut(Path.Combine(MenuFolder, "Jarvis, голос.lnk"), Python, run + "--voice --pause");
+            Shortcut(Path.Combine(MenuFolder, "Jarvis, голос.lnk"), pythonw, run + "--tray");
             Shortcut(Path.Combine(MenuFolder, "Jarvis, текст.lnk"), Python, run + "--pause");
             Shortcut(Path.Combine(MenuFolder, "Налаштування Jarvis.lnk"), pythonw, run + "--settings");
-            Shortcut(DesktopShortcut, Python, run + "--voice --pause");
+            Shortcut(DesktopShortcut, pythonw, run + "--tray");
 
             using (var key = Registry.CurrentUser.CreateSubKey(UninstallKey))
             {
@@ -299,7 +299,7 @@ namespace JarvisSetup
                     try { file = process.MainModule.FileName; }
                     catch (Exception) { continue; } // системні процеси
                     if (file.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && process.Id != Process.GetCurrentProcess().Id)
-                        throw new SetupException("Jarvis зараз працює. Закрийте його вікна й спробуйте ще раз.");
+                        throw new SetupException("Jarvis зараз працює. Закрийте його вікна, у меню іконки біля годинника виберіть «Вийти» і спробуйте ще раз.");
                 }
         }
 

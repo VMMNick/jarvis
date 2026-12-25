@@ -39,6 +39,10 @@ start_menu = true
 # Утримуйте цю комбінацію, поки говорите. Приклади: "<ctrl>+<shift>+<space>", "<f9>".
 hotkey = "<ctrl>+<shift>+<space>"
 
+[widget]
+# Віджет на екрані: "active" лише під час розмови, "always" завжди, "off" ніколи.
+show = "active"
+
 [stt]
 # "parakeet-uk" працює на процесорі. Для Whisper: "turbo", "large-v2" або "small".
 model = "parakeet-uk"

@@ -1,4 +1,4 @@
-"""Запуск: python -m jarvis [--voice | --settings] [--model НАЗВА] [--config ШЛЯХ]"""
+"""Запуск: python -m jarvis [--voice | --tray | --settings] [--model НАЗВА] [--config ШЛЯХ]"""
 
 import argparse
 import asyncio
@@ -12,6 +12,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from jarvis.channels.console import run_console
+from jarvis.channels.view import View
 from jarvis.channels.voice import run_voice
 from jarvis.config import Config, load_config
 from jarvis.core import Assistant
@@ -22,7 +23,7 @@ from jarvis.store import Store
 from jarvis.tools import build_tools
 
 
-async def _main(config: Config, voice: bool) -> None:
+async def _main(config: Config, voice: bool, view: View | None = None) -> None:
     llm = LLM(config.llm)
     await llm.check()
     memory, store = Memory(config.memory.path), Store(config.memory.path)
@@ -31,7 +32,7 @@ async def _main(config: Config, voice: bool) -> None:
             llm, Executor(build_tools(config, store)), memory, config.memory.history_exchanges
         )
         if voice:
-            await run_voice(assistant, config, store)
+            await run_voice(assistant, config, store, view)
         else:
             await run_console(assistant, store)
     finally:
@@ -46,6 +47,15 @@ def main() -> int:
         from jarvis.panel import run_panel
 
         return run_panel(options.config)
+    if options.tray:
+        from jarvis.tray import run_tray
+
+        return run_tray(
+            options.config,
+            options.model,
+            options.replace,
+            lambda config, view: _main(config, voice=True, view=view),
+        )
     try:
         code = _run(options)
     except Exception:
@@ -62,6 +72,10 @@ def _options() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="jarvis", description="Локальний помічник Jarvis")
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
     parser.add_argument("--voice", action="store_true", help="голосовий режим")
+    parser.add_argument("--tray", action="store_true", help="голосовий режим у фоні, без консолі")
+    parser.add_argument(
+        "--replace", action="store_true", help="разом із --tray: закрити Jarvis, який уже працює"
+    )
     parser.add_argument("--settings", action="store_true", help="вікно налаштувань")
     parser.add_argument("--model", help="інша модель Ollama замість указаної в config.toml")
     parser.add_argument(

@@ -16,6 +16,8 @@ dependencies = [
     "tomlkit==0.15.3",
     "pycaw==20260927; sys_platform == 'win32'",
     "winrt-windows-devices-radios==4!10.0.28000.3231; sys_platform == 'win32'",
+    "pystray==0.19.5",
+    "pillow==13.0.0",
 ]
 
 [project.optional-dependencies]
