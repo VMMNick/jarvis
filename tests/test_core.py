@@ -115,6 +115,20 @@ def test_history_keeps_tool_results(fake_ollama):
     assert [m["role"] for m in memory.history("console", 1)] == ["user", "assistant"]
 
 
+@pytest.mark.parametrize(("spoken", "requests"), [(True, 1), (False, 2)])
+def test_direct_result_skips_second_request_when_spoken(fake_ollama, spoken, requests):
+    async def run(args):
+        return "Програму запущено."
+
+    executor = Executor([Tool("open", "Відкриває", EchoArgs, run, direct=True)])
+    assistant = Assistant(LLM(fake_ollama.config), executor, Memory(":memory:"), 6)
+    fake_ollama.call("open", text="x")
+    fake_ollama.say("Відкрито")
+    answer = asyncio.run(assistant.ask("відкрий", "voice", no, spoken=spoken))
+    assert answer == ("Програму запущено." if spoken else "Відкрито")
+    assert len(fake_ollama.requests) == requests
+
+
 def test_ollama_errors_are_readable(fake_ollama):
     assistant, memory, _ = make(fake_ollama)
     with pytest.raises(LLMError, match="Помилка Ollama"):

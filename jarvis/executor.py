@@ -30,6 +30,9 @@ class Tool:
     args: type[ToolArgs]
     run: Callable[[Any], Awaitable[str]]
     dangerous: bool = False
+    # Результат уже є готовою відповіддю: у голосовому режимі модель не переказує його,
+    # і відповідь звучить на секунду швидше.
+    direct: bool = False
 
     def schema(self) -> dict[str, Any]:
         """Опис функції у форматі, який приймає Ollama."""
@@ -65,6 +68,9 @@ class Executor:
 
     def schemas(self) -> list[dict[str, Any]]:
         return [tool.schema() for tool in self._tools.values()]
+
+    def is_direct(self, name: str) -> bool:
+        return name in self._tools and self._tools[name].direct
 
     def validate(self, name: str, arguments: Mapping[str, Any]) -> tuple[Tool, ToolArgs]:
         """Перевіряє виклик, нічого не виконуючи. Кидає ToolError, якщо він заборонений."""

@@ -64,9 +64,11 @@ class Assistant:
                 answer = (reply.content or "").strip() or "Модель повернула порожню відповідь."
                 break
             exchange.append(reply.model_dump(exclude_none=True, exclude={"thinking"}))
+            results = []
             for call in reply.tool_calls:
                 name, arguments = call.function.name, call.function.arguments
                 result = await self._executor.execute(name, arguments, confirm)
+                results.append((name, result))
                 self._memory.log_tool(channel, name, arguments, result.status, result.text)
                 exchange.append(
                     {
@@ -75,6 +77,9 @@ class Assistant:
                         "content": f"[{result.status}] {result.text}",
                     }
                 )
+            if spoken and all(r.status == "ok" and self._executor.is_direct(n) for n, r in results):
+                answer = " ".join(result.text for _, result in results)
+                break
         exchange.append({"role": "assistant", "content": answer})
         self._memory.add_exchange(channel, exchange)
         return answer

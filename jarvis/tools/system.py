@@ -50,6 +50,7 @@ def open_app_tool(apps: dict[str, AppConfig]) -> Tool:
         description=f"Відкриває програму на цьому ПК. Доступні програми: {titles}. Інших немає.",
         args=args_type,
         run=run,
+        direct=True,
     )
 
 
