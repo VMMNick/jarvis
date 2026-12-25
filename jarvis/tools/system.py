@@ -34,7 +34,7 @@ def open_app_tool(apps: dict[str, AppConfig]) -> Tool:
             )
         try:
             # Список аргументів без shell: рядок ніколи не потрапляє в cmd чи PowerShell.
-            subprocess.Popen(
+            subprocess.Popen(  # noqa: ASYNC220
                 [str(path), *app.args],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
@@ -77,8 +77,10 @@ def _system_info() -> str:
     hours, minutes = divmod(int(time.time() - psutil.boot_time()) // 60, 60)
     lines = [
         f"Процесор: завантажений на {psutil.cpu_percent(interval=0.5):.0f}%",
-        f"Оперативна пам'ять: зайнято {memory.percent:.0f}%, "
-        f"вільно {memory.available / _GB:.1f} з {memory.total / _GB:.1f} ГБ",
+        (
+            f"Оперативна пам'ять: зайнято {memory.percent:.0f}%, "
+            f"вільно {memory.available / _GB:.1f} з {memory.total / _GB:.1f} ГБ"
+        ),
     ]
     for part in psutil.disk_partitions(all=False):
         try:
