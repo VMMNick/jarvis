@@ -1,0 +1,57 @@
+"""Клієнт Ollama."""
+
+from typing import Any
+
+import httpx
+import ollama
+
+from jarvis.config import LLMConfig
+
+
+class LLMError(Exception):
+    """Проблема з Ollama, текст якої можна показати користувачеві."""
+
+
+class LLM:
+    def __init__(self, config: LLMConfig) -> None:
+        self.config = config
+        # trust_env=False: запити до моделі не мають іти через системний проксі.
+        self._client = ollama.AsyncClient(
+            host=config.host, timeout=config.timeout_seconds, trust_env=False
+        )
+
+    async def check(self) -> None:
+        """Перевіряє, що Ollama працює й потрібну модель завантажено."""
+        try:
+            models = (await self._client.list()).models
+        except (ConnectionError, httpx.HTTPError, ollama.ResponseError) as error:
+            raise LLMError(
+                f"Ollama не відповідає на {self.config.host}. Запустіть програму Ollama."
+            ) from error
+        wanted = self.config.model if ":" in self.config.model else f"{self.config.model}:latest"
+        if wanted not in {model.model for model in models}:
+            raise LLMError(
+                f"Модель {self.config.model} не завантажено. "
+                f"Виконайте: ollama pull {self.config.model}"
+            )
+
+    async def chat(self, messages: list[dict], tools: list[dict[str, Any]]) -> ollama.Message:
+        try:
+            # Без потокової передачі: у ній розбір викликів функцій Qwen менш надійний
+            # (github.com/ollama/ollama/pull/19705).
+            response = await self._client.chat(
+                model=self.config.model,
+                messages=messages,
+                tools=tools,
+                think=self.config.think,
+                stream=False,
+                options={"num_ctx": self.config.context},
+                keep_alive="30m",
+            )
+        except httpx.TimeoutException as error:
+            raise LLMError(f"Модель не відповіла за {self.config.timeout_seconds:g} с.") from error
+        except (ConnectionError, httpx.HTTPError) as error:
+            raise LLMError("Зв'язок з Ollama втрачено.") from error
+        except ollama.ResponseError as error:
+            raise LLMError(f"Помилка Ollama: {error.error}") from error
+        return response.message

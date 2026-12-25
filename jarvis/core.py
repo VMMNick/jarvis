@@ -1,0 +1,67 @@
+"""Ядро: запит -> модель -> функція -> відповідь."""
+
+from datetime import datetime
+
+from jarvis.executor import Confirm, Executor
+from jarvis.llm import LLM
+from jarvis.memory import Memory
+
+MAX_STEPS = 5
+
+_WEEKDAYS = ("понеділок", "вівторок", "середа", "четвер", "п'ятниця", "субота", "неділя")
+
+_PROMPT = """\
+Ти Jarvis, помічник на комп'ютері користувача. Відповідай українською, коротко й по суті.
+
+Правила:
+- Якщо для відповіді потрібна дія або поточні дані, виклич відповідну функцію. Не вигадуй результат.
+- Якщо потрібної функції або програми немає, прямо скажи, що не вмієш цього. Не підміняй її іншою.
+- Кажи, що дію виконано, лише якщо функція це підтвердила. Якщо вона повернула помилку, передай її.
+- На звичайні запитання й розмову відповідай без функцій.
+
+Зараз {now}."""
+
+
+def system_prompt(now: datetime | None = None) -> str:
+    now = now or datetime.now()
+    return _PROMPT.format(now=f"{_WEEKDAYS[now.weekday()]}, {now:%d.%m.%Y, %H:%M}")
+
+
+class Assistant:
+    def __init__(self, llm: LLM, executor: Executor, memory: Memory, history_messages: int) -> None:
+        self._llm = llm
+        self._executor = executor
+        self._memory = memory
+        self._history_messages = history_messages
+        self._context_start = 0
+
+    def new_conversation(self) -> None:
+        """Модель забуває попередню розмову; записи в базі лишаються."""
+        self._context_start = self._memory.last_id()
+
+    async def ask(self, text: str, channel: str, confirm: Confirm) -> str:
+        messages: list = [
+            {"role": "system", "content": system_prompt()},
+            *self._memory.history(channel, self._history_messages, self._context_start),
+            {"role": "user", "content": text},
+        ]
+        answer = "Не вдалося завершити запит: модель викликала забагато функцій поспіль."
+        for _ in range(MAX_STEPS):
+            reply = await self._llm.chat(messages, self._executor.schemas())
+            if not reply.tool_calls:
+                answer = (reply.content or "").strip() or "Модель повернула порожню відповідь."
+                break
+            messages.append(reply)
+            for call in reply.tool_calls:
+                name, arguments = call.function.name, call.function.arguments
+                result = await self._executor.execute(name, arguments, confirm)
+                self._memory.log_tool(channel, name, arguments, result.status, result.text)
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_name": name,
+                        "content": f"[{result.status}] {result.text}",
+                    }
+                )
+        self._memory.add_exchange(channel, text, answer)
+        return answer

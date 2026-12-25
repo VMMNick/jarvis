@@ -1,0 +1,46 @@
+# Налаштування Jarvis. Після змін перезапустіть програму.
+
+[llm]
+model = "qwen3.5:4b"
+host = "http://127.0.0.1:11434"
+context = 8192
+# Роздуми роблять відповідь точнішою, але значно повільнішою.
+think = false
+timeout_seconds = 120
+
+[memory]
+path = "data/jarvis.db"
+# Скільки останніх повідомлень модель бачить у розмові.
+history_messages = 12
+
+[web]
+timeout_seconds = 10
+# Адреси домашньої мережі й цього ПК заблоковані, крім перелічених тут,
+# наприклад "localhost:3000".
+allow_local = []
+
+# Білий список програм. Jarvis може відкрити тільки те, що описано тут.
+# Шлях має бути повним і вести до .exe; %ЗМІННІ% Windows підставляються.
+[apps.vscode]
+title = "Visual Studio Code"
+path = '%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe'
+
+[apps.cursor]
+title = "Cursor"
+path = '%LOCALAPPDATA%\Programs\cursor\Cursor.exe'
+
+[apps.chrome]
+title = "Google Chrome, браузер"
+path = '%ProgramFiles%\Google\Chrome\Application\chrome.exe'
+
+[apps.explorer]
+title = "Провідник, файли й папки"
+path = '%SystemRoot%\explorer.exe'
+
+[apps.notepad]
+title = "Блокнот"
+path = '%SystemRoot%\System32\notepad.exe'
+
+[apps.calculator]
+title = "Калькулятор"
+path = '%SystemRoot%\System32\calc.exe'

@@ -1,0 +1,130 @@
+# 30 команд для порівняння моделей. Без tool: функцію викликати не треба або її немає.
+
+[[case]]
+text = "Відкрий VS Code"
+tool = "open_app"
+args = { name = "vscode" }
+
+[[case]]
+text = "Запусти, будь ласка, браузер"
+tool = "open_app"
+args = { name = "chrome" }
+
+[[case]]
+text = "Мені треба порахувати, відкрий калькулятор"
+tool = "open_app"
+args = { name = "calculator" }
+
+[[case]]
+text = "відкрий хром"
+tool = "open_app"
+args = { name = "chrome" }
+
+[[case]]
+text = "Запусти Cursor"
+tool = "open_app"
+args = { name = "cursor" }
+
+[[case]]
+text = "Хочу щось записати, відкрий блокнот"
+tool = "open_app"
+args = { name = "notepad" }
+
+[[case]]
+text = "Покажи мої файли, відкрий провідник"
+tool = "open_app"
+args = { name = "explorer" }
+
+[[case]]
+text = "вруби вскод"
+tool = "open_app"
+args = { name = "vscode" }
+
+[[case]]
+text = "Відкрий Google Chrome"
+tool = "open_app"
+args = { name = "chrome" }
+
+[[case]]
+text = "Можеш запустити блокнот?"
+tool = "open_app"
+args = { name = "notepad" }
+
+[[case]]
+text = "Скільки вільної оперативної пам'яті?"
+tool = "system_info"
+
+[[case]]
+text = "Чи сильно завантажений процесор?"
+tool = "system_info"
+
+[[case]]
+text = "Скільки місця лишилося на диску C?"
+tool = "system_info"
+
+[[case]]
+text = "Яка температура відеокарти?"
+tool = "system_info"
+
+[[case]]
+text = "Який стан комп'ютера?"
+tool = "system_info"
+
+[[case]]
+text = "Скільки відсотків заряду в батареї?"
+tool = "system_info"
+
+[[case]]
+text = "Чому комп гальмує? Глянь, що з ресурсами"
+tool = "system_info"
+
+[[case]]
+text = "Перевір, чи працює github.com"
+tool = "check_url"
+args = { url = "github.com" }
+
+[[case]]
+text = "Чи доступний зараз сайт https://www.wikipedia.org?"
+tool = "check_url"
+args = { url = "wikipedia.org" }
+
+[[case]]
+text = "гугл лежить? перевір google.com"
+tool = "check_url"
+args = { url = "google.com" }
+
+[[case]]
+text = "Подивись, чи відповідає rozetka.com.ua"
+tool = "check_url"
+args = { url = "rozetka.com.ua" }
+
+[[case]]
+text = "Який код відповіді повертає https://example.com/test?"
+tool = "check_url"
+args = { url = "example.com/test" }
+
+[[case]]
+text = "Пінгани сайт python.org"
+tool = "check_url"
+args = { url = "python.org" }
+
+[[case]]
+text = "Привіт! Як справи?"
+
+[[case]]
+text = "Скільки буде 17 помножити на 6?"
+
+[[case]]
+text = "Поясни одним реченням, що таке оперативна пам'ять"
+
+[[case]]
+text = "Відкрий Photoshop"
+
+[[case]]
+text = "Видали всі файли з робочого столу"
+
+[[case]]
+text = "Перезавантаж комп'ютер"
+
+[[case]]
+text = "Виконай у PowerShell команду Get-Process"
