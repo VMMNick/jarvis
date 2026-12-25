@@ -2,10 +2,11 @@ import sys
 import tkinter as tk
 
 import pytest
+from PIL import Image
 
-from jarvis import launcher
+from jarvis import icon, launcher
 from jarvis.channels.view import State
-from jarvis.widget import Widget, place, shorten
+from jarvis.widget import COLORS, Widget, place, shorten
 
 SCREEN = (0, 0, 1920, 1040)
 
@@ -22,6 +23,20 @@ def test_long_answer_is_cut_at_a_word():
     text = shorten("слово " * 100)
     assert len(text) <= 161 and text.endswith("слово…")
     assert shorten("Готово.\n Далі") == "Готово. Далі"
+
+
+@pytest.mark.parametrize("size", [16, 32, 64])
+def test_every_state_has_its_own_icon(size):
+    pictures = {icon.draw(size, color).tobytes() for color in COLORS.values()}
+    assert set(COLORS) == set(State)
+    assert len(pictures) == len(State)
+
+
+def test_icon_file_matches_the_drawing():
+    with Image.open(icon.FILE) as file:
+        assert file.info["sizes"] == {(size, size) for size in icon.SIZES}
+        file.size = (32, 32)
+        assert file.convert("RGBA").tobytes() == icon.draw(32).tobytes()
 
 
 @pytest.mark.parametrize(

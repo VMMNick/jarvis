@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from jarvis import autostart, launcher
 from jarvis.config import Config, LLMConfig, TTSConfig, load_config
 from jarvis.executor import Tool
+from jarvis.icon import FILE as ICON
 from jarvis.memory import Memory
 from jarvis.settings import (
     app_key,
@@ -295,6 +296,16 @@ class Rows(ctk.CTkFrame):
             entry.insert(0, path)
 
 
+def _use_icon(window: ctk.CTk) -> None:
+    if os.name != "nt":
+        return
+    import ctypes
+
+    # Без власного ідентифікатора панель завдань показала б іконку Python.
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Jarvis.Settings")
+    window.iconbitmap(default=str(ICON))
+
+
 def pick_program() -> str:
     path = filedialog.askopenfilename(
         title="Виберіть програму", filetypes=[("Програми", "*.exe"), ("Усі файли", "*.*")]
@@ -310,6 +321,7 @@ class Panel(ctk.CTk):
     def __init__(self, path: Path, config: Config) -> None:
         super().__init__()
         self.title("Налаштування Jarvis")
+        _use_icon(self)
         self.geometry("900x700")
         self.minsize(860, 520)
         self.protocol("WM_DELETE_WINDOW", self._close)

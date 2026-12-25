@@ -7,17 +7,18 @@ import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageTk
+from PIL import ImageTk
 
+from jarvis import icon
 from jarvis.channels.view import State
 
 COLORS = {
     State.LOADING: "#8a93a3",
-    State.READY: "#4c8dff",
+    State.READY: icon.COLOR,
     State.LISTENING: "#ff5a5f",
-    State.THINKING: "#f5b83d",
+    State.THINKING: "#c08bff",
     State.SPEAKING: "#36c98f",
-    State.ERROR: "#ff8a80",
+    State.ERROR: "#ff9a3d",
 }
 _BACKGROUND = "#171a21"
 _TEXT = "#eef1f6"
@@ -25,7 +26,7 @@ _MUTED = "#9aa3b2"
 
 _FRAMES = 24
 _FRAME_MS = 50
-_ORB = 30
+_ICON = 40
 _TEXT_WIDTH = 300
 _MARGIN = 16
 _MAX_TEXT = 160
@@ -33,33 +34,6 @@ _MAX_TEXT = 160
 _LINGER_MS = {State.READY: 3000, State.ERROR: 10000}
 
 _DRAG_PIXELS = 4
-
-
-def orb(color: str, size: int, pulse: float = 0.0) -> Image.Image:
-    """Кулька з ореолом; pulse від 0 до 1 визначає розмір ореола."""
-    scale = 4
-    side = size * scale
-    image = Image.new("RGBA", (side, side))
-    draw = ImageDraw.Draw(image)
-    center = side / 2
-
-    def disc(radius: float, alpha: int) -> None:
-        box = (center - radius, center - radius, center + radius, center + radius)
-        layer = Image.new("RGBA", image.size)
-        ImageDraw.Draw(layer).ellipse(box, fill=(*_rgb(color), alpha))
-        image.alpha_composite(layer)
-
-    disc(center * (0.62 + 0.36 * pulse), 70)
-    disc(center * 0.56, 255)
-    shine = center * 0.16
-    x = y = center * 0.8
-    draw = ImageDraw.Draw(image)
-    draw.ellipse((x - shine, y - shine, x + shine, y + shine), fill=(255, 255, 255, 200))
-    return image.resize((size, size), Image.Resampling.LANCZOS)
-
-
-def _rgb(color: str) -> tuple[int, ...]:
-    return tuple(bytes.fromhex(color[1:]))
 
 
 def shorten(text: str) -> str:
@@ -122,7 +96,7 @@ class Widget:
             self._set_visible(False)
 
     def _settle(self) -> None:
-        """Розмову закінчено: лишаємо саму кульку або ховаємося."""
+        """Розмову закінчено: лишаємо саму іконку або ховаємося."""
         self._hide_job = None
         self._text = ""
         self._render()
@@ -134,8 +108,8 @@ class Widget:
         root.attributes("-topmost", True)
         root.configure(bg=_BACKGROUND)
         gap = self._px(10)
-        self._orb = tk.Label(root, bg=_BACKGROUND, bd=0)
-        self._orb.pack(side="left", padx=gap, pady=gap)
+        self._face = tk.Label(root, bg=_BACKGROUND, bd=0)
+        self._face.pack(side="left", padx=gap, pady=gap)
         self._label = tk.Label(
             root,
             bg=_BACKGROUND,
@@ -144,18 +118,18 @@ class Widget:
             justify="left",
             wraplength=self._px(_TEXT_WIDTH),
         )
-        size = self._px(_ORB)
+        size = self._px(_ICON)
         self._images = {
             state: [
                 ImageTk.PhotoImage(
-                    orb(color, size, 0.5 - 0.5 * math.cos(2 * math.pi * frame / _FRAMES)),
+                    icon.draw(size, color, 0.5 - 0.5 * math.cos(2 * math.pi * frame / _FRAMES)),
                     master=root,
                 )
                 for frame in range(_FRAMES)
             ]
             for state, color in COLORS.items()
         }
-        for part in (root, self._orb, self._label):
+        for part in (root, self._face, self._label):
             part.bind("<ButtonPress-1>", self._press)
             part.bind("<B1-Motion>", self._move)
             part.bind("<ButtonRelease-1>", self._release)
@@ -196,7 +170,7 @@ class Widget:
 
     def _draw(self) -> None:
         still = self._state in (State.READY, State.ERROR)
-        self._orb.configure(image=self._images[self._state][0 if still else self._frame])
+        self._face.configure(image=self._images[self._state][0 if still else self._frame])
 
     def _press(self, event) -> None:
         self._drag = event.x_root, event.y_root, self._root.winfo_x(), self._root.winfo_y()

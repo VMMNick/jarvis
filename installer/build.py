@@ -23,7 +23,7 @@ PAYLOAD = [
     *(
         path.relative_to(ROOT).as_posix()
         for path in sorted((ROOT / "jarvis").rglob("*"))
-        if path.suffix in {".py", ".toml", ".xz"}
+        if path.suffix in {".py", ".toml", ".xz", ".ico"}
     ),
 ]
 REFERENCES = [
@@ -65,7 +65,7 @@ def main() -> int:
         "/target:winexe",
         "/platform:x64",
         "/optimize",
-        f"/win32icon:{INSTALLER / 'jarvis.ico'}",
+        f"/win32icon:{ROOT / 'jarvis' / 'jarvis.ico'}",
         f"/win32manifest:{INSTALLER / 'app.manifest'}",
         f"/resource:{payload},payload.zip",
     )

@@ -40,7 +40,7 @@ dev = ["pytest>=8", "numpy"]
 include = ["jarvis*"]
 
 [tool.setuptools.package-data]
-jarvis = ["*.toml"]
+jarvis = ["*.toml", "*.ico"]
 "jarvis.speech" = ["*.xz"]
 
 [tool.pytest.ini_options]
