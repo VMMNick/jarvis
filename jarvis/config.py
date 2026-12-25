@@ -16,6 +16,7 @@ class LLMConfig(_Section):
     host: str = "http://127.0.0.1:11434"
     context: int = Field(8192, ge=2048)
     think: bool = False
+    temperature: float = Field(0.2, ge=0, le=2)
     timeout_seconds: float = Field(120, gt=0)
 
 

@@ -98,12 +98,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="jarvis.evaluate")
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
     parser.add_argument("--model")
+    parser.add_argument("--cases", type=Path, default=CASES, help="інший файл із командами")
     options = parser.parse_args()
     config = load_config(options.config)
     if options.model:
         config.llm.model = options.model
     try:
-        asyncio.run(evaluate(LLM(config.llm), Executor(build_tools(config)), load_cases()))
+        asyncio.run(
+            evaluate(LLM(config.llm), Executor(build_tools(config)), load_cases(options.cases))
+        )
     except LLMError as error:
         print(error, file=sys.stderr)
         return 1

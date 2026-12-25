@@ -45,7 +45,10 @@ class LLM:
                 tools=tools,
                 think=self.config.think,
                 stream=False,
-                options={"num_ctx": self.config.context},
+                options={
+                    "num_ctx": self.config.context,
+                    "temperature": self.config.temperature,
+                },
                 keep_alive="30m",
             )
         except httpx.TimeoutException as error:
