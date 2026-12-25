@@ -1,4 +1,4 @@
-"""Запуск: python -m jarvis [--voice] [--model НАЗВА] [--config ШЛЯХ]"""
+"""Запуск: python -m jarvis [--voice | --settings] [--model НАЗВА] [--config ШЛЯХ]"""
 
 import argparse
 import asyncio
@@ -6,6 +6,7 @@ import logging
 import os
 import sys
 import tomllib
+import traceback
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -37,11 +38,37 @@ async def _main(config: Config, voice: bool) -> None:
 
 
 def main() -> int:
+    options = _options()
+    if options.settings:
+        # Імпорт тут, щоб чат і голос працювали й без бібліотек вікна.
+        from jarvis.panel import run_panel
+
+        return run_panel(options.config)
+    try:
+        code = _run(options)
+    except Exception:
+        if not options.pause:
+            raise
+        traceback.print_exc()
+        code = 1
+    if code and options.pause:
+        input("Натисніть Enter, щоб закрити вікно.")
+    return code
+
+
+def _options() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="jarvis", description="Локальний помічник Jarvis")
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
     parser.add_argument("--voice", action="store_true", help="голосовий режим")
+    parser.add_argument("--settings", action="store_true", help="вікно налаштувань")
     parser.add_argument("--model", help="інша модель Ollama замість указаної в config.toml")
-    options = parser.parse_args()
+    parser.add_argument(
+        "--pause", action="store_true", help="після помилки не закривати вікно консолі одразу"
+    )
+    return parser.parse_args()
+
+
+def _run(options: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.WARNING)
     try:
         config = load_config(options.config)
