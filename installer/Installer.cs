@@ -30,7 +30,7 @@ namespace JarvisSetup
         const string SetupName = "JarvisSetup.exe";
 
         readonly string folder;
-        readonly Plan plan;
+        Plan plan;
         readonly bool shortcuts;
         readonly Action<string, double> report;
         string step = "";
@@ -93,10 +93,131 @@ namespace JarvisSetup
             if (shortcuts)
             {
                 Step("Створюю ярлики");
-                Register();
+                Register(true);
             }
             Step("Завантажую розпізнавання й голос, перевіряю швидкість");
             return RunPython("-m jarvis.check --voice --config \"" + Config + "\"");
+        }
+
+        public static string Version
+        {
+            get { return Assembly.GetExecutingAssembly().GetName().Version.ToString(3); }
+        }
+
+        // Файли попередньої версії, доки нова не перевірена.
+        string Previous { get { return Path.Combine(folder, "tools", "previous"); } }
+
+        /// <summary>
+        /// Замінює код і бібліотеки. Налаштувань, даних, Ollama й моделей не чіпає.
+        /// Якщо нова версія не встановилася або не запускається, повертає попередню.
+        /// </summary>
+        /// <param name="run">Потім запустити Jarvis, хоч би чим закінчилося оновлення.</param>
+        public void Update(bool run)
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            if (!File.Exists(Config) || !File.Exists(Python))
+                throw new SetupException("У папці " + folder + " немає встановленого Jarvis.");
+            try
+            {
+                Step("Чекаю, доки Jarvis закриється");
+                WaitClosed();
+                plan = Plan.For(Device.Read(folder));
+                // Минуле оновлення могло обірватися, наприклад разом із живленням.
+                if (Directory.Exists(Previous)) Restore();
+                Step("Зберігаю попередню версію");
+                Save();
+                try
+                {
+                    Step("Копіюю Jarvis " + Version);
+                    Unpack();
+                    Step("Оновлюю бібліотеки");
+                    InstallPython();
+                    Step("Перевіряю нову версію");
+                    RunPython("-m jarvis.check --quick --config \"" + Config + "\"");
+                }
+                catch (Exception error)
+                {
+                    Log.Write(error.ToString());
+                    Step("Повертаю попередню версію");
+                    Restore();
+                    try { InstallPython(); }
+                    catch (SetupException problem) { Log.Write(problem.ToString()); } // без інтернету бібліотеки могли й не змінитися
+                    throw new SetupException("Повернуто попередню версію, вона працює як раніше. " + error.Message);
+                }
+                DeleteTree(new DirectoryInfo(Previous));
+                if (shortcuts && SamePath(InstalledFolder(), folder)) Register(File.Exists(DesktopShortcut));
+            }
+            finally
+            {
+                if (run) Launch(folder);
+            }
+        }
+
+        static bool SamePath(string one, string two)
+        {
+            return one != null && string.Equals(Path.GetFullPath(one).TrimEnd('\\'), two.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+        }
+
+        void WaitClosed()
+        {
+            // Вікно налаштувань, з якого почалося оновлення, закривається за мить.
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    RequireClosed(folder);
+                    return;
+                }
+                catch (SetupException)
+                {
+                    if (attempt == 20) throw;
+                    Thread.Sleep(1000);
+                }
+            }
+        }
+
+        static List<string> PayloadFiles()
+        {
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
+            using (var archive = new ZipArchive(stream))
+                return archive.Entries.Select(entry => entry.FullName.Replace('/', '\\')).Where(name => name != "config.toml").ToList();
+        }
+
+        /// <summary>Копія з'являється одразу повною: папку перейменовано, коли в ній уже все є.</summary>
+        void Save()
+        {
+            var draft = Previous + ".tmp";
+            if (Directory.Exists(draft)) DeleteTree(new DirectoryInfo(draft));
+            Directory.CreateDirectory(draft);
+            foreach (var name in PayloadFiles().Where(name => File.Exists(Path.Combine(folder, name))))
+            {
+                var target = Path.Combine(draft, name);
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                File.Copy(Path.Combine(folder, name), target);
+            }
+            Directory.Move(draft, Previous);
+        }
+
+        void Restore()
+        {
+            foreach (var name in PayloadFiles())
+            {
+                var target = Path.Combine(folder, name);
+                var saved = Path.Combine(Previous, name);
+                if (File.Exists(saved)) File.Copy(saved, target, true);
+                else File.Delete(target); // цього файла в попередній версії не було
+            }
+            DeleteTree(new DirectoryInfo(Previous));
+        }
+
+        public static void Launch(string folder)
+        {
+            var python = Path.Combine(folder, ".venv", "Scripts", "pythonw.exe");
+            Process.Start(new ProcessStartInfo(python, "-m jarvis --config \"" + Path.Combine(folder, "config.toml") + "\" --tray")
+            {
+                WorkingDirectory = folder,
+                UseShellExecute = false,
+            });
         }
 
         void Step(string name)
@@ -234,7 +355,7 @@ namespace JarvisSetup
             }
         }
 
-        void Register()
+        void Register(bool desktop)
         {
             var setup = Path.Combine(folder, SetupName);
             var current = Assembly.GetExecutingAssembly().Location;
@@ -246,12 +367,12 @@ namespace JarvisSetup
             Shortcut(Path.Combine(MenuFolder, "Jarvis, голос.lnk"), pythonw, run + "--tray");
             Shortcut(Path.Combine(MenuFolder, "Jarvis, текст.lnk"), Python, run + "--pause");
             Shortcut(Path.Combine(MenuFolder, "Налаштування Jarvis.lnk"), pythonw, run + "--settings");
-            Shortcut(DesktopShortcut, pythonw, run + "--tray");
+            if (desktop) Shortcut(DesktopShortcut, pythonw, run + "--tray");
 
             using (var key = Registry.CurrentUser.CreateSubKey(UninstallKey))
             {
                 key.SetValue("DisplayName", "Jarvis");
-                key.SetValue("DisplayVersion", Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
+                key.SetValue("DisplayVersion", Version);
                 key.SetValue("DisplayIcon", setup);
                 key.SetValue("InstallLocation", folder);
                 key.SetValue("UninstallString", "\"" + setup + "\" /uninstall");

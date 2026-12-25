@@ -8,7 +8,6 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Інсталятор Jarvis")]
 [assembly: AssemblyProduct("Jarvis")]
-[assembly: AssemblyVersion("0.2.0.0")]
 // Без цього .NET вмикає застарілу поведінку, зокрема старі версії TLS.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
@@ -18,6 +17,7 @@ namespace JarvisSetup
     /// JarvisSetup.exe                      вікно
     /// JarvisSetup.exe /check               лише перевірка ПК, результат у /log
     /// JarvisSetup.exe /quiet               встановлення без вікна
+    /// JarvisSetup.exe /update              оновлення встановленої копії (з /run потім запускає Jarvis)
     /// JarvisSetup.exe /uninstall           видалення (з /quiet без запитань)
     /// Додатково: /dir=ПАПКА /log=ФАЙЛ /noshortcuts
     /// </summary>
@@ -35,6 +35,13 @@ namespace JarvisSetup
             try
             {
                 if (args.Contains("/uninstall")) return Uninstall(folder, quiet);
+                if (args.Contains("/update"))
+                {
+                    var run = args.Contains("/run");
+                    if (quiet) new Installer(folder, null, shortcuts, (step, share) => { }).Update(run);
+                    else Application.Run(new MainForm(folder, shortcuts, true, run));
+                    return 0;
+                }
                 if (args.Contains("/check") || quiet)
                 {
                     var plan = Plan.For(Device.Read(folder));
@@ -44,7 +51,7 @@ namespace JarvisSetup
                     Log.Write(Environment.NewLine + new Installer(folder, plan, shortcuts, (step, share) => { }).Install());
                     return 0;
                 }
-                Application.Run(new MainForm(folder, shortcuts));
+                Application.Run(new MainForm(folder, shortcuts, false, false));
                 return 0;
             }
             catch (Exception error)

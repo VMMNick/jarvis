@@ -20,7 +20,7 @@ from typing import Any
 import customtkinter as ctk
 from pydantic import ValidationError
 
-from jarvis import autostart, launcher, vault, windows
+from jarvis import __version__, autostart, launcher, update, vault, windows
 from jarvis.config import Config, LLMConfig, ScenarioConfig, StepConfig, TTSConfig, load_config
 from jarvis.executor import Executor, Tool, ToolArgs, ToolError
 from jarvis.icon import FILE as ICON
@@ -1017,7 +1017,15 @@ class Panel(ctk.CTk):
         self._scale = Choice(
             self._row(page, "Розмір тексту й кнопок"), SCALES, config.ui.scale, self._preview_theme
         )
+        self._updater = self._button(
+            self._row(
+                page, "Оновлення", f"У вас версія {__version__}. Налаштування й розмови лишаться."
+            ),
+            "Перевірити оновлення",
+            self._check_update,
+        )
         buttons = (
+            self._updater,
             self._button(
                 self._row(page, "Файл налаштувань", "Тут є все, навіть чого немає у вікні."),
                 "Відкрити config.toml",
@@ -1645,6 +1653,54 @@ class Panel(ctk.CTk):
         except OSError as error:
             self._say(f"Не вдалося відкрити: {error}", error=True)
 
+    def _check_update(self) -> None:
+        self._updater.configure(state="disabled", text="Перевіряю…")
+
+        def done(release: update.Release | None, error: Exception | None) -> None:
+            self._updater.configure(state="normal", text="Перевірити оновлення")
+            if error:
+                self._say(str(error), error=True)
+            elif release is None:
+                self._say("У вас найновіша версія.")
+            elif not update.installed():
+                self._say(
+                    f"Є версія {release.version}. Цю копію запущено з коду, оновіть її через git."
+                )
+            else:
+                self._updater.configure(
+                    text=f"Оновити до {release.version}",
+                    command=lambda: self._download_update(release),
+                )
+                self._say(f"Є версія {release.version}. Jarvis закриється на кілька хвилин.")
+
+        self._background(update.latest, done)
+
+    def _download_update(self, release: update.Release) -> None:
+        self._updater.configure(state="disabled", text="Завантажую…")
+
+        def report(percent: int) -> None:
+            self._results.put(lambda: self._updater.configure(text=f"Завантажую… {percent}%"))
+
+        def ready(error: Exception | None = None) -> None:
+            self._updater.configure(state="normal", text=f"Оновити до {release.version}")
+            if error:
+                self._say(str(error), error=True)
+
+        def downloaded(setup: Path | None, error: Exception | None) -> None:
+            if error or not self._keep_changes():
+                ready(error)
+                return
+            self._updater.configure(text="Закриваю Jarvis…")
+            self._background(lambda: update.start(setup, self._path), started)
+
+        def started(_, error: Exception | None) -> None:
+            if error:
+                ready(error)
+            else:
+                self._leave()
+
+        self._background(lambda: update.download(release, report), downloaded)
+
     def _export(self) -> None:
         target = filedialog.asksaveasfilename(
             title="Зберегти копію налаштувань",
@@ -1745,14 +1801,21 @@ class Panel(ctk.CTk):
         self._status.configure(text=text, text_color=ERROR if error else MUTED)
 
     def _close(self) -> None:
+        if self._keep_changes():
+            self._leave()
+
+    def _keep_changes(self) -> bool:
+        """Питає про незбережені зміни; False означає, що вікно закривати не можна."""
         try:
             changed = self.collect() != self._saved
         except InvalidSettings:
             changed = True
-        if changed:
-            answer = messagebox.askyesnocancel("Налаштування Jarvis", "Зберегти зміни?")
-            if answer is None or (answer and not self.save()):
-                return
+        if not changed:
+            return True
+        answer = messagebox.askyesnocancel("Налаштування Jarvis", "Зберегти зміни?")
+        return answer is not None and (not answer or self.save())
+
+    def _leave(self) -> None:
         self._stop_speaking.set()
         self.destroy()
 

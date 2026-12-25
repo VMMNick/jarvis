@@ -5,6 +5,7 @@ python installer/build.py --test   перевірити висновки про 
 """
 
 import os
+import re
 import subprocess
 import sys
 import zipfile
@@ -37,6 +38,11 @@ REFERENCES = [
 ]
 
 
+def version() -> str:
+    source = (ROOT / "jarvis" / "__init__.py").read_text(encoding="utf-8")
+    return re.search(r'^__version__ = "(\d+\.\d+\.\d+)"$', source, re.MULTILINE)[1]
+
+
 def compile_exe(target: Path, sources: list[Path], *options: str) -> None:
     folder = Path(os.environ["WINDIR"], "Microsoft.NET", "Framework64", "v4.0.30319")
     compiler = [str(folder / "csc.exe"), "/nologo", "/utf8output", "/codepage:65001"]
@@ -58,10 +64,14 @@ def main() -> int:
     with zipfile.ZipFile(payload, "w", zipfile.ZIP_DEFLATED) as archive:
         for name in PAYLOAD:
             archive.write(ROOT / name, name)
+    numbers = DIST / "Version.cs"
+    numbers.write_text(
+        f'[assembly: System.Reflection.AssemblyVersion("{version()}.0")]\n', encoding="utf-8"
+    )
     target = DIST / "JarvisSetup.exe"
     compile_exe(
         target,
-        sources,
+        [*sources, numbers],
         "/target:winexe",
         "/platform:x64",
         "/optimize",

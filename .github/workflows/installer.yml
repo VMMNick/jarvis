@@ -20,6 +20,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
+      - name: Звірити мітку з версією
+        if: startsWith(github.ref, 'refs/tags/v')
+        # Інакше встановлений Jarvis знову й знову пропонував би те саме оновлення.
+        run: python -c "import os, jarvis; assert os.environ['GITHUB_REF_NAME'] == 'v' + jarvis.__version__, jarvis.__version__"
       - run: python installer/build.py --test
       - run: python installer/build.py
       - run: pip install -c installer/constraints.txt -e ".[voice,dev]"
@@ -49,6 +53,22 @@ jobs:
           $setup.WaitForExit()
           Get-Content install.log -Encoding utf8
           if ($setup.ExitCode) { throw "Код завершення $($setup.ExitCode)" }
+      - name: Оновити
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $folder = "$env:LOCALAPPDATA\Programs\Джарвіс"
+          Add-Content "$folder\config.toml" "`n# мої зміни" -Encoding utf8
+          Set-Content "$folder\jarvis\text.py" "зіпсовано" -Encoding utf8
+          $before = (Get-FileHash "$folder\config.toml").Hash
+          $setup = Start-Process ./JarvisSetup.exe "/update /quiet /log=$PWD\update.log" -PassThru
+          $null = $setup.Handle
+          $setup.WaitForExit()
+          Get-Content update.log -Encoding utf8
+          if ($setup.ExitCode) { throw "Код завершення $($setup.ExitCode)" }
+          if ((Get-FileHash "$folder\config.toml").Hash -ne $before) { throw 'Налаштування змінилися' }
+          if ((Get-Content "$folder\jarvis\text.py" -Encoding utf8 -Raw) -match 'зіпсовано') { throw 'Код не оновлено' }
+          if (Test-Path "$folder\tools\previous") { throw 'Лишилася копія попередньої версії' }
       - name: Перевірити ярлики
         shell: pwsh
         run: |

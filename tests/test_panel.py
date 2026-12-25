@@ -314,3 +314,55 @@ def test_mail_with_a_wrong_password_is_not_kept(panel, saved, monkeypatch):
     assert saved[vault.MAIL]["server"] == "imap.firm.example"
     panel._drop(None)
     assert not saved
+
+
+def test_update_is_found_downloaded_and_started(panel, tmp_path, monkeypatch):
+    from jarvis import update
+
+    release = update.Release("9.0.0", "https://github.com/", "0", 1)
+    started, left = [], []
+    monkeypatch.setattr(update, "latest", lambda: None)
+    panel._updater.invoke()
+    wait(panel, panel._updater)
+    assert "найновіша" in panel._status.cget("text")
+
+    monkeypatch.setattr(update, "latest", lambda: release)
+    monkeypatch.setattr(update, "installed", lambda: False)
+    panel._updater.invoke()
+    wait(panel, panel._updater)
+    assert "git" in panel._status.cget("text")
+    assert panel._updater.cget("text") == "Перевірити оновлення"
+
+    monkeypatch.setattr(update, "installed", lambda: True)
+    monkeypatch.setattr(update, "download", lambda release, report: tmp_path / "setup.exe")
+    monkeypatch.setattr(update, "start", lambda *arguments: started.append(arguments))
+    monkeypatch.setattr(panel, "_leave", lambda: left.append(True))
+    panel._updater.invoke()
+    wait(panel, panel._updater)
+    assert panel._updater.cget("text") == "Оновити до 9.0.0"
+    assert not started
+
+    # Поки є незбережені зміни й користувач не вирішив, що з ними робити, нічого не закривається.
+    monkeypatch.setattr(panel, "_keep_changes", lambda: False)
+    panel._updater.invoke()
+    wait(panel, panel._updater)
+    assert not started
+
+    monkeypatch.setattr(panel, "_keep_changes", lambda: True)
+    panel._updater.invoke()
+    while not left:
+        panel.update()
+    assert started == [(tmp_path / "setup.exe", panel._path)]
+
+
+def test_failed_update_can_be_tried_again(panel, monkeypatch):
+    from jarvis import update
+
+    def broken(*_):
+        raise update.UpdateError("Завантаження обірвалося.")
+
+    monkeypatch.setattr(update, "download", broken)
+    panel._download_update(update.Release("9.0.0", "", "", 1))
+    wait(panel, panel._updater)
+    assert "обірвалося" in panel._status.cget("text")
+    assert panel._updater.cget("text") == "Оновити до 9.0.0"

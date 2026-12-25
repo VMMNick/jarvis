@@ -17,7 +17,7 @@ namespace JarvisSetup
         static readonly Color Muted = Color.FromArgb(95, 99, 104);
 
         readonly string folder;
-        readonly bool shortcuts;
+        readonly bool shortcuts, update, run;
         readonly Label title = new Label { AutoSize = true, Margin = new Padding(0, 0, 0, 4) };
         readonly Label summary = new Label { AutoSize = true, ForeColor = Muted, Margin = new Padding(0, 0, 0, 12) };
         readonly TableLayoutPanel findings = new TableLayoutPanel { ColumnCount = 3, AutoSize = true, Dock = DockStyle.Top };
@@ -30,16 +30,20 @@ namespace JarvisSetup
         Plan plan;
         bool busy;
 
-        public MainForm(string folder, bool shortcuts)
+        /// <param name="update">Одразу оновити встановлену копію, без перевірки ПК.</param>
+        /// <param name="run">Після оновлення запустити Jarvis.</param>
+        public MainForm(string folder, bool shortcuts, bool update, bool run)
         {
             this.folder = folder;
             this.shortcuts = shortcuts;
-            Text = "Встановлення Jarvis";
+            this.update = update;
+            this.run = run;
+            Text = update ? "Оновлення Jarvis" : "Встановлення Jarvis";
             Font = new Font("Segoe UI", 9.75f);
             AutoScaleMode = AutoScaleMode.Font;
             BackColor = Color.White;
-            ClientSize = new Size(760, 600);
-            MinimumSize = new Size(640, 480);
+            ClientSize = update ? new Size(560, 240) : new Size(760, 600);
+            MinimumSize = update ? new Size(480, 240) : new Size(640, 480);
             StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
             catch (Exception) { } // без значка вікно теж працює
@@ -71,7 +75,11 @@ namespace JarvisSetup
                 title.MaximumSize = summary.MaximumSize = status.MaximumSize = new Size(width, 0);
             };
             FormClosing += ConfirmClose;
-            Shown += (sender, args) => Check();
+            Shown += (sender, args) =>
+            {
+                if (update) StartUpdate();
+                else Check();
+            };
         }
 
         async void Check()
@@ -113,13 +121,33 @@ namespace JarvisSetup
             }
         }
 
+        async void StartUpdate()
+        {
+            Busy("Оновлюю Jarvis до " + Installer.Version, "Налаштування, розмови й моделі лишаються. Зазвичай це триває кілька хвилин.");
+            var installer = new Installer(folder, null, shortcuts, (step, share) => BeginInvoke((Action)(() => Progress(step, share))));
+            Action openLog = () => Process.Start("notepad.exe", "\"" + Log.File + "\"");
+            try
+            {
+                await Task.Run(() => installer.Update(run));
+                Done();
+                Show("Jarvis оновлено до " + Installer.Version, run ? "Він уже запускається, іконка з'явиться біля годинника." : "", Green);
+                status.Text = "";
+                if (run) Buttons("Закрити", Close, "Відкрити журнал", openLog);
+                else Buttons("Запустити Jarvis", Launch, "Закрити", Close);
+            }
+            catch (Exception error)
+            {
+                Log.Write(error.ToString());
+                Done();
+                Show("Оновити не вдалося", error.Message, Red);
+                status.Text = "Подробиці: " + Log.File;
+                Buttons("Закрити", Close, "Відкрити журнал", openLog);
+            }
+        }
+
         void Launch()
         {
-            var python = Path.Combine(folder, ".venv", "Scripts", "pythonw.exe");
-            Process.Start(new ProcessStartInfo(python, "-m jarvis --config \"" + Path.Combine(folder, "config.toml") + "\" --tray")
-            {
-                WorkingDirectory = folder,
-            });
+            Installer.Launch(folder);
             Close();
         }
 
@@ -179,7 +207,14 @@ namespace JarvisSetup
 
         void ConfirmClose(object sender, FormClosingEventArgs args)
         {
-            if (!busy || plan == null || args.CloseReason != CloseReason.UserClosing) return;
+            if (!busy || args.CloseReason != CloseReason.UserClosing) return;
+            if (update)
+            {
+                args.Cancel = true;
+                MessageBox.Show("Зачекайте, доки оновлення закінчиться.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (plan == null) return;
             args.Cancel = MessageBox.Show(
                 "Перервати встановлення? Його можна буде продовжити, запустивши інсталятор ще раз.",
                 Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes;

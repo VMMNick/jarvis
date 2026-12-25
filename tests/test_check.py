@@ -37,3 +37,16 @@ def test_placement(share, expected):
             return share
 
     assert expected in asyncio.run(placement(FakeLLM()))
+
+
+def test_quick_check_rejects_settings_this_version_cannot_read(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("pystray")
+    from jarvis import check
+
+    path = tmp_path / "config.toml"
+    monkeypatch.setattr("sys.argv", ["check", "--quick", "--config", str(path)])
+    path.write_text('[llm]\nmodel = "a"\n', encoding="utf-8")
+    assert check.main() == 0
+    path.write_text('[llm]\nmodel = "a"\nunknown = 1\n', encoding="utf-8")
+    assert check.main() == 1
+    assert capsys.readouterr().err.count("\n") == 1

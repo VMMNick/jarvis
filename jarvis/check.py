@@ -1,6 +1,6 @@
 """Перевірка на справжніх моделях: чи все працює на цьому ПК і як швидко.
 
-Запуск: python -m jarvis.check [--voice]. Програми при цьому не відкриваються.
+Запуск: python -m jarvis.check [--voice | --quick]. Програми при цьому не відкриваються.
 """
 
 import argparse
@@ -80,11 +80,30 @@ def check_voice(config: Config) -> float:
     return speaking + seconds
 
 
+def check_start(path: Path) -> None:
+    """Чи ця версія читає налаштування користувача й чи є всі бібліотеки. Моделі не потрібні."""
+    from jarvis import panel, tray  # noqa: F401 - перевіряється сам імпорт
+    from jarvis.speech import stt, tts  # noqa: F401
+
+    build_tools(load_config(path))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="jarvis.check")
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
     parser.add_argument("--voice", action="store_true", help="перевірити й голос")
+    parser.add_argument(
+        "--quick", action="store_true", help="лише чи Jarvis запуститься, без моделей"
+    )
     options = parser.parse_args()
+    if options.quick:
+        try:
+            check_start(options.config)
+        except (ImportError, OSError, ValueError) as error:
+            # Одним рядком: останній рядок виводу показує інсталятор.
+            print(" ".join(str(error).split()), file=sys.stderr)
+            return 1
+        return 0
     config = load_config(options.config)
     try:
         # Голос перший: так видно, чи поміщаються обидві моделі у відеопам'ять разом.

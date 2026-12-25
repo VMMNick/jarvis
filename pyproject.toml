@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jarvis"
-version = "0.2.0"
+dynamic = ["version"]
 description = "Локальний голосовий і текстовий помічник для Windows"
 requires-python = ">=3.13"
 dependencies = [
@@ -37,6 +37,9 @@ speech = [
 # Лише для розпізнавання на відеокарті NVIDIA. 12.9.3.13 не має збірки для Windows.
 cuda = ["nvidia-cublas-cu12==12.9.2.10; sys_platform == 'win32'"]
 dev = ["pytest>=8", "numpy"]
+
+[tool.setuptools.dynamic]
+version = {attr = "jarvis.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["jarvis*"]
