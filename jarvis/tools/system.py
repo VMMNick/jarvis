@@ -42,7 +42,7 @@ def open_app_tool(apps: dict[str, AppConfig]) -> Tool:
             )
         except OSError as error:
             raise ToolError(f"Не вдалося запустити «{app.title}»: {error}") from error
-        return f"Програму «{app.title}» запущено."
+        return f"Відкриваю {app.title.split(',')[0]}."
 
     titles = "; ".join(f"{name}: {app.title}" for name, app in apps.items())
     return Tool(
