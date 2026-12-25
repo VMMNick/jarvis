@@ -11,7 +11,8 @@ MAX_STEPS = 5
 _WEEKDAYS = ("понеділок", "вівторок", "середа", "четвер", "п'ятниця", "субота", "неділя")
 
 _PROMPT = """\
-Ти Jarvis, помічник на комп'ютері користувача. Відповідай українською, коротко й по суті.
+Ти Jarvis, помічник на комп'ютері користувача. Відповідай грамотною українською, коротко й по суті, \
+звертайся на «ви». Пиши звичайним текстом без Markdown, LaTeX та емодзі.
 
 Правила:
 - Якщо для відповіді потрібна дія або поточні дані, виклич відповідну функцію. Не вигадуй результат.
@@ -30,11 +31,13 @@ def system_prompt(now: datetime | None = None) -> str:
 
 
 class Assistant:
-    def __init__(self, llm: LLM, executor: Executor, memory: Memory, history_messages: int) -> None:
+    def __init__(
+        self, llm: LLM, executor: Executor, memory: Memory, history_exchanges: int
+    ) -> None:
         self._llm = llm
         self._executor = executor
         self._memory = memory
-        self._history_messages = history_messages
+        self._history_exchanges = history_exchanges
         self._context_start = 0
 
     def new_conversation(self) -> None:
@@ -42,28 +45,29 @@ class Assistant:
         self._context_start = self._memory.last_id()
 
     async def ask(self, text: str, channel: str, confirm: Confirm) -> str:
-        messages: list = [
+        context = [
             {"role": "system", "content": system_prompt()},
-            *self._memory.history(channel, self._history_messages, self._context_start),
-            {"role": "user", "content": text},
+            *self._memory.history(channel, self._history_exchanges, self._context_start),
         ]
+        exchange: list[dict] = [{"role": "user", "content": text}]
         answer = "Не вдалося завершити запит: модель викликала забагато функцій поспіль."
         for _ in range(MAX_STEPS):
-            reply = await self._llm.chat(messages, self._executor.schemas())
+            reply = await self._llm.chat(context + exchange, self._executor.schemas())
             if not reply.tool_calls:
                 answer = (reply.content or "").strip() or "Модель повернула порожню відповідь."
                 break
-            messages.append(reply)
+            exchange.append(reply.model_dump(exclude_none=True, exclude={"thinking"}))
             for call in reply.tool_calls:
                 name, arguments = call.function.name, call.function.arguments
                 result = await self._executor.execute(name, arguments, confirm)
                 self._memory.log_tool(channel, name, arguments, result.status, result.text)
-                messages.append(
+                exchange.append(
                     {
                         "role": "tool",
                         "tool_name": name,
                         "content": f"[{result.status}] {result.text}",
                     }
                 )
-        self._memory.add_exchange(channel, text, answer)
+        exchange.append({"role": "assistant", "content": answer})
+        self._memory.add_exchange(channel, exchange)
         return answer

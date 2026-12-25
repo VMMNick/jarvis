@@ -7,12 +7,11 @@ from pathlib import Path
 from typing import Any
 
 _SCHEMA = """
-CREATE TABLE IF NOT EXISTS messages (
+CREATE TABLE IF NOT EXISTS exchanges (
     id INTEGER PRIMARY KEY,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     channel TEXT NOT NULL,
-    role TEXT NOT NULL,
-    content TEXT NOT NULL
+    messages TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tool_log (
     id INTEGER PRIMARY KEY,
@@ -33,24 +32,27 @@ class Memory:
         self._db = sqlite3.connect(path)
         self._db.executescript(_SCHEMA)
 
-    def add_exchange(self, channel: str, user: str, assistant: str) -> None:
-        """Записує запит і відповідь разом, щоб в історії не лишалося запитів без відповіді."""
+    def add_exchange(self, channel: str, messages: list[dict[str, Any]]) -> None:
+        """Записує запит разом із викликами функцій, їхніми результатами й відповіддю.
+
+        Одним рядком, щоб обмеження історії не відрізало виклик функції від її результату.
+        """
         with self._db:
-            self._db.executemany(
-                "INSERT INTO messages (channel, role, content) VALUES (?, ?, ?)",
-                [(channel, "user", user), (channel, "assistant", assistant)],
+            self._db.execute(
+                "INSERT INTO exchanges (channel, messages) VALUES (?, ?)",
+                (channel, json.dumps(messages, ensure_ascii=False)),
             )
 
     def last_id(self) -> int:
-        return self._db.execute("SELECT coalesce(max(id), 0) FROM messages").fetchone()[0]
+        return self._db.execute("SELECT coalesce(max(id), 0) FROM exchanges").fetchone()[0]
 
-    def history(self, channel: str, limit: int, after_id: int = 0) -> list[dict[str, str]]:
+    def history(self, channel: str, limit: int, after_id: int = 0) -> list[dict[str, Any]]:
+        """Повідомлення останніх limit обмінів у порядку розмови."""
         rows = self._db.execute(
-            "SELECT role, content FROM messages WHERE channel = ? AND id > ? "
-            "ORDER BY id DESC LIMIT ?",
+            "SELECT messages FROM exchanges WHERE channel = ? AND id > ? ORDER BY id DESC LIMIT ?",
             (channel, after_id, limit),
         ).fetchall()
-        return [{"role": role, "content": content} for role, content in reversed(rows)]
+        return [message for (exchange,) in reversed(rows) for message in json.loads(exchange)]
 
     def log_tool(
         self, channel: str, tool: str, arguments: Mapping[str, Any], status: str, result: str

@@ -22,7 +22,7 @@ class LLMConfig(_Section):
 
 class MemoryConfig(_Section):
     path: Path = Path("data/jarvis.db")
-    history_messages: int = Field(12, ge=0)
+    history_exchanges: int = Field(6, ge=0)
 
 
 class WebConfig(_Section):

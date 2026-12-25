@@ -12,8 +12,8 @@ timeout_seconds = 120
 
 [memory]
 path = "data/jarvis.db"
-# Скільки останніх повідомлень модель бачить у розмові.
-history_messages = 12
+# Скільки останніх пар «запит і відповідь» модель пам'ятає в розмові.
+history_exchanges = 6
 
 [web]
 timeout_seconds = 10

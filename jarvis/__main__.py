@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import logging
+import os
 import sys
 import tomllib
 from pathlib import Path
@@ -24,7 +25,7 @@ async def _main(config: Config) -> None:
     memory = Memory(config.memory.path)
     try:
         await run_console(
-            Assistant(llm, Executor(build_tools(config)), memory, config.memory.history_messages)
+            Assistant(llm, Executor(build_tools(config)), memory, config.memory.history_exchanges)
         )
     finally:
         memory.close()
@@ -49,7 +50,9 @@ def main() -> int:
         print(error, file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print()
+        # Потік, що чекає на введення, перервати не можна, тому виходимо одразу.
+        print(flush=True)
+        os._exit(130)
     return 0
 
 

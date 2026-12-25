@@ -97,6 +97,24 @@ def test_history_and_new_conversation(fake_ollama):
     assert contents == [["перше"], ["перше", "відповідь на перше", "друге"], ["третє"]]
 
 
+def test_history_keeps_tool_results(fake_ollama):
+    assistant, memory, _ = make(fake_ollama)
+
+    async def scenario():
+        fake_ollama.call("echo", text="42 мс")
+        fake_ollama.say("Готово")
+        await assistant.ask("перше", "console", no)
+        fake_ollama.say("42 мс")
+        await assistant.ask("скільки?", "console", no)
+
+    asyncio.run(scenario())
+    roles = [m["role"] for m in fake_ollama.requests[-1]["messages"]]
+    assert roles == ["system", "user", "assistant", "tool", "assistant", "user"]
+    assert fake_ollama.requests[-1]["messages"][2]["tool_calls"][0]["function"]["name"] == "echo"
+    # Обмеження рахує цілі обміни, тому виклик не лишається без результату.
+    assert [m["role"] for m in memory.history("console", 1)] == ["user", "assistant"]
+
+
 def test_ollama_errors_are_readable(fake_ollama):
     assistant, memory, _ = make(fake_ollama)
     with pytest.raises(LLMError, match="Помилка Ollama"):

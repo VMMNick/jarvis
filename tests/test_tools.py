@@ -112,6 +112,15 @@ def test_check_url_allows_listed_local_address(monkeypatch):
     assert run(tool, url="http://localhost:3001").status == "error"
 
 
+@pytest.mark.parametrize(
+    ("status", "text"), [(200, "Сайт працює"), (403, "відхилив автоматичну"), (502, "помилка")]
+)
+def test_check_url_explains_status(monkeypatch, status, text):
+    fake_dns(monkeypatch, "93.184.215.14")
+    result = run(web_tool(lambda request: httpx.Response(status)), url="https://example.com")
+    assert text in result.text
+
+
 def test_check_url_does_not_follow_redirects(monkeypatch):
     fake_dns(monkeypatch, "93.184.215.14")
     seen = []

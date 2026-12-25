@@ -38,7 +38,8 @@ def check_url_tool(config: WebConfig, transport: httpx.AsyncBaseTransport | None
             return f"{url} не відповів за {config.timeout_seconds:g} с."
         except httpx.HTTPError as error:
             return f"{url} недоступний: {type(error).__name__}."
-        text = f"{url} відповів кодом {response.status_code} за {elapsed:.0f} мс."
+        text = f"{url} відповів кодом {response.status_code} за {elapsed:.0f} мс. "
+        text += _explain(response.status_code)
         if response.has_redirect_location:
             text += f" Переспрямовує на {response.headers['location'][:200]}."
         return text
@@ -49,6 +50,20 @@ def check_url_tool(config: WebConfig, transport: httpx.AsyncBaseTransport | None
         args=CheckUrlArgs,
         run=run,
     )
+
+
+def _explain(status: int) -> str:
+    if status >= 500:
+        return "Сервер доступний, але на сайті помилка."
+    if status == 404:
+        return "Сервер працює, але такої сторінки немає."
+    if status in (401, 403, 429):
+        return (
+            "Сервер працює, але відхилив автоматичну перевірку. У браузері сайт може відкриватися."
+        )
+    if status >= 400:
+        return "Сервер працює, але не прийняв запит."
+    return "Сайт працює."
 
 
 def _parse(raw: str) -> httpx.URL:
