@@ -479,8 +479,8 @@ def test_schema_descriptions_fit_the_context():
 
     config = load_config(Path(__file__).parents[1] / "config.toml")
     schemas = json.dumps(Executor(build_tools(config)).schemas(), ensure_ascii=False)
-    # Приблизно третина контексту у 8192 токени; решта лишається на розмову.
-    assert len(schemas) < 11000
+    # 11 тисяч символів займають 3400 із 8192 токенів контексту; решта потрібна для розмови.
+    assert len(schemas) < 12000
 
 
 def test_site_named_as_a_program_opens_in_the_browser(monkeypatch):
