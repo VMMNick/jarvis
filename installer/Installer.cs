@@ -270,13 +270,7 @@ namespace JarvisSetup
 
         void Shortcut(string path, string target, string arguments)
         {
-            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-            dynamic link = shell.CreateShortcut(path);
-            link.TargetPath = target;
-            link.Arguments = arguments;
-            link.WorkingDirectory = folder;
-            link.IconLocation = Path.Combine(folder, SetupName);
-            link.Save();
+            ShellLink.Save(path, target, arguments, folder, Path.Combine(folder, SetupName));
         }
 
         /// <summary>Directory.Delete у .NET Framework не вміє видаляти посилання на папки, які створює uv.</summary>

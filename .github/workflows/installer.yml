@@ -40,18 +40,26 @@ jobs:
           name: JarvisSetup
       - name: Встановити
         shell: pwsh
+        # Папка з кирилицею, бо українські імена користувачів Windows дають такі самі шляхи.
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           # Не Start-Process -Wait: він чекав би й на Ollama, яка лишається працювати.
-          $setup = Start-Process ./JarvisSetup.exe "/quiet /log=$PWD\install.log" -PassThru
+          $setup = Start-Process ./JarvisSetup.exe "/quiet /dir=$env:LOCALAPPDATA\Programs\Джарвіс /log=$PWD\install.log" -PassThru
           $null = $setup.Handle
           $setup.WaitForExit()
           Get-Content install.log -Encoding utf8
           if ($setup.ExitCode) { throw "Код завершення $($setup.ExitCode)" }
+      - name: Перевірити ярлики
+        shell: pwsh
+        run: |
+          $links = @(Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Jarvis" -Filter *.lnk) +
+            @(Get-Item "$([Environment]::GetFolderPath('Desktop'))\Jarvis.lnk")
+          $links.Name
+          if ($links.Count -ne 4) { throw 'Мають бути чотири ярлики' }
       - name: Видалити
         shell: pwsh
         run: |
-          $folder = "$env:LOCALAPPDATA\Programs\Jarvis"
+          $folder = "$env:LOCALAPPDATA\Programs\Джарвіс"
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis'
           if (-not (Test-Path $key)) { throw 'Jarvis не зареєстровано у Windows' }
           Start-Process "$folder\JarvisSetup.exe" "/uninstall /quiet /log=$PWD\uninstall.log"

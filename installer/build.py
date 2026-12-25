@@ -31,7 +31,6 @@ REFERENCES = [
     "System.Management",
     "System.Web.Extensions",
     "System.Windows.Forms",
-    "Microsoft.CSharp",
 ]
 
 
