@@ -45,10 +45,11 @@ def judge(case: Case, calls: list[tuple[str, dict[str, Any]]], executor: Executo
     allowed = []
     for name, arguments in calls:
         try:
-            executor.validate(name, arguments)
+            _, checked = executor.validate(name, arguments)
         except ToolError:
             continue
-        allowed.append((name, arguments))
+        # Пропущений аргумент дорівнює типовому значенню, як і під час справжнього виклику.
+        allowed.append((name, checked.model_dump()))
     if case.tool is None:
         return f"зайвий виклик {allowed}" if allowed else None
     if len(allowed) != 1:

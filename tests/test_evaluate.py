@@ -43,6 +43,7 @@ def test_cases_match_shipped_tools():
         ),
         (Case("", "volume", {"level": 30}), [("volume", {"action": "set", "level": 30})], True),
         (Case("", "volume", {"level": 30}), [("volume", {"action": "set", "level": 40})], False),
+        (Case("", "weather", {"day": "today"}), [("weather", {})], True),
         (Case("", "add_note", {"text": "молоко"}), [("add_note", {"text": "Купити Молоко"})], True),
     ],
 )
