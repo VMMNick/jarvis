@@ -33,7 +33,7 @@ def test_saving_untouched_window_keeps_the_file(panel):
 
 def test_edits_reach_the_config(panel):
     panel._voice.set("Олекса")
-    panel._stt_model.set("Точніша (large-v2)")
+    panel._stt_model.set("Whisper large-v2 (відеокарта)")
     panel._device.set("Процесор")
     panel._think.select()
     panel._local.insert("1.0", "http://localhost:3000/\n")
