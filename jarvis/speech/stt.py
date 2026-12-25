@@ -1,4 +1,4 @@
-"""Розпізнавання мовлення: faster-whisper."""
+"""Розпізнавання мовлення: Parakeet або faster-whisper."""
 
 import logging
 import os
@@ -10,6 +10,7 @@ import numpy as np
 from jarvis.config import STTConfig
 
 SAMPLE_RATE = 16_000
+PARAKEET = "parakeet-uk"
 
 # Без тиші на краях Whisper інколи губить перший і останній звук короткої команди.
 _PAUSE = np.zeros(SAMPLE_RATE // 2, dtype=np.float32)
@@ -29,9 +30,60 @@ def _add_cuda_libraries() -> None:
     os.environ["PATH"] = os.pathsep.join([*folders, os.environ["PATH"]])
 
 
+class _Parakeet:
+    """Українська модель для процесора: відеопам'ять лишається мовній моделі.
+
+    https://huggingface.co/byte24/parakeet-tdt-0.6b-v3-uk-int8-sherpa, ліцензія CC-BY-4.0.
+    """
+
+    _REPOSITORY = "byte24/parakeet-tdt-0.6b-v3-uk-int8-sherpa"
+    _REVISION = "8edc8db756eda3cdb15093b86241d6eb6e1bf690"
+    _FILES = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
+
+    def __init__(self) -> None:
+        import sherpa_onnx
+
+        encoder, decoder, joiner, tokens = (str(path) for path in self._download())
+        self._recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
+            encoder=encoder,
+            decoder=decoder,
+            joiner=joiner,
+            tokens=tokens,
+            model_type="nemo_transducer",
+            num_threads=max(1, (os.cpu_count() or 2) // 2),
+        )
+
+    def _download(self) -> list[Path]:
+        from huggingface_hub import hf_hub_download
+        from huggingface_hub.errors import LocalEntryNotFoundError
+
+        def fetch(**options) -> list[Path]:
+            return [
+                Path(hf_hub_download(self._REPOSITORY, name, revision=self._REVISION, **options))
+                for name in self._FILES
+            ]
+
+        try:
+            return fetch(local_files_only=True)
+        except LocalEntryNotFoundError:
+            print("Завантажую модель розпізнавання (670 МБ), це один раз...", flush=True)
+            return fetch()
+
+    def transcribe(self, audio: np.ndarray) -> str:
+        stream = self._recognizer.create_stream()
+        stream.accept_waveform(SAMPLE_RATE, audio)
+        self._recognizer.decode_stream(stream)
+        return stream.result.text.strip()
+
+
 class SpeechToText:
     def __init__(self, config: STTConfig) -> None:
         self._config = config
+        self._parakeet = None
+        if config.model == PARAKEET:
+            self.device = "cpu"
+            self._parakeet = _Parakeet()
+            return
         self.device = config.device
         try:
             self._load(config.device, config.compute_type)
@@ -60,7 +112,8 @@ class SpeechToText:
 
     def transcribe(self, audio: np.ndarray) -> str:
         """Перетворює моно float32 16 кГц на текст. Порожній рядок, якщо мовлення немає."""
-        return self._run(np.concatenate([_PAUSE, audio, _PAUSE]), vad=True)
+        audio = np.concatenate([_PAUSE, audio, _PAUSE])
+        return self._parakeet.transcribe(audio) if self._parakeet else self._run(audio, vad=True)
 
     def _run(self, audio: np.ndarray, vad: bool) -> str:
         segments, _ = self._model.transcribe(

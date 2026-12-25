@@ -48,7 +48,7 @@ class VoiceConfig(_Section):
 
 
 class STTConfig(_Section):
-    model: str = "turbo"
+    model: str = "parakeet-uk"
     language: str = "uk"
     device: Literal["cuda", "cpu"] = "cuda"
     compute_type: str = "int8_float32"
@@ -56,7 +56,7 @@ class STTConfig(_Section):
 
 
 class TTSConfig(_Section):
-    voice: str = "uk_UA-tetiana-high"
+    voice: str = "holos-ostap"
     speaker: int | None = None
     speed: float = Field(1.0, gt=0, le=3)
     volume: float = Field(1.0, ge=0, le=1)
