@@ -18,12 +18,17 @@ from jarvis.config import Config, TTSConfig, load_config
 from jarvis.settings import app_key, hotkey_from_keys, hotkey_title, local_addresses, save
 
 VOICES = {
+    "Остап (природний)": "holos-ostap",
+    "Данило (природний)": "holos-danylo",
+    "Соломія (природний)": "holos-solomiia",
+    "Дарина (природний)": "holos-daryna",
     "Тетяна": "uk_UA-tetiana-high",
     "Олекса": "uk_UA-oleksa-high",
     "Микита": "uk_UA-mykyta-high",
     "Лада (найшвидший)": "uk_UA-lada-medium",
 }
 SPEECH_MODELS = {
+    "Українська (процесор)": "parakeet-uk",
     "Швидша (turbo)": "turbo",
     "Точніша (large-v2)": "large-v2",
     "Для процесора (small)": "small",
