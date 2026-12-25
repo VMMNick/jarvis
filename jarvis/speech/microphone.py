@@ -10,12 +10,15 @@ class MicrophoneError(Exception):
 
 
 class Microphone:
-    def __init__(self) -> None:
+    def __init__(self, device: str = "") -> None:
+        self._device = device
         self._stream = None
         self._blocks: list[np.ndarray] = []
 
     def start(self) -> None:
         import sounddevice
+
+        from jarvis.speech.devices import find
 
         blocks: list[np.ndarray] = []
 
@@ -24,7 +27,11 @@ class Microphone:
 
         try:
             stream = sounddevice.InputStream(
-                samplerate=SAMPLE_RATE, channels=1, dtype="float32", callback=collect
+                device=find(self._device, "input"),
+                samplerate=SAMPLE_RATE,
+                channels=1,
+                dtype="float32",
+                callback=collect,
             )
             stream.start()
         except sounddevice.PortAudioError as error:

@@ -11,6 +11,7 @@ import numpy as np
 from jarvis import windows
 from jarvis.channels import console
 from jarvis.channels.view import ConsoleView, State, View
+from jarvis.config import VoiceConfig
 from jarvis.core import Assistant
 from jarvis.executor import Tool, ToolArgs
 from jarvis.llm import LLMError
@@ -20,7 +21,6 @@ from jarvis.speech.stt import SAMPLE_RATE
 from jarvis.store import Store
 
 MIN_SECONDS = 0.3
-MAX_SECONDS = 30
 
 log = logging.getLogger(__name__)
 
@@ -51,9 +51,11 @@ class VoiceChannel:
         assistant: Assistant,
         microphone: Recorder,
         stt: Transcriber,
-        tts: Speaker,
+        tts: Speaker | None,
         view: View | None = None,
+        config: VoiceConfig | None = None,
     ) -> None:
+        self._config = config or VoiceConfig()
         self._assistant = assistant
         self._microphone = microphone
         self._stt = stt
@@ -122,7 +124,9 @@ class VoiceChannel:
 
     async def _speak(self, text: str) -> None:
         try:
-            await asyncio.to_thread(self._tts.speak, text, self._stop_speaking)
+            # Без озвучення відповідь лише показуємо.
+            if self._tts is not None:
+                await asyncio.to_thread(self._tts.speak, text, self._stop_speaking)
         finally:
             self._view.show(State.READY)
 
@@ -142,8 +146,10 @@ class VoiceChannel:
             return None
         self._view.show(State.LISTENING)
         with contextlib.suppress(TimeoutError):
-            async with asyncio.timeout(MAX_SECONDS):
-                while await self._keys.get():
+            # Запис завершує відпускання клавіш, а в режимі toggle друге натискання.
+            finish = self._config.mode == "toggle"
+            async with asyncio.timeout(self._config.max_seconds):
+                while await self._keys.get() is not finish:
                     pass
         return self._microphone.stop()
 
@@ -157,8 +163,11 @@ async def run_voice(assistant: Assistant, config, store: Store, view: View | Non
     view = view or ConsoleView()
     view.show(State.LOADING, "Завантажую розпізнавання й голос...")
     stt = await asyncio.to_thread(SpeechToText, config.stt)
-    tts = await asyncio.to_thread(TextToSpeech, config.tts)
-    channel = VoiceChannel(assistant, Microphone(), stt, tts, view)
+    voice = config.voice
+    tts = None
+    if voice.speak:
+        tts = await asyncio.to_thread(TextToSpeech, config.tts, voice.speakers)
+    channel = VoiceChannel(assistant, Microphone(voice.microphone), stt, tts, view, voice)
     loop = asyncio.get_running_loop()
     hotkey = config.voice.hotkey
     listener = listen(
@@ -167,7 +176,11 @@ async def run_voice(assistant: Assistant, config, store: Store, view: View | Non
         lambda: loop.call_soon_threadsafe(channel.key_up),
     )
     shown = hotkey.replace("<", "").replace(">", "").title()
-    view.started(channel, f"Утримуйте {shown}, говоріть, відпустіть.")
+    if voice.mode == "toggle":
+        how = f"Натисніть {shown}, говоріть, натисніть ще раз."
+    else:
+        how = f"Утримуйте {shown}, говоріть, відпустіть."
+    view.started(channel, how)
     reminders = asyncio.create_task(watch(store, channel.announce))
     try:
         await channel.run()

@@ -55,8 +55,10 @@ class LLM:
                 options={
                     "num_ctx": self.config.context,
                     "temperature": self.config.temperature,
+                    # -1 в Ollama означає без обмеження.
+                    "num_predict": self.config.max_tokens or -1,
                 },
-                keep_alive="30m",
+                keep_alive=f"{self.config.keep_alive_minutes}m",
             )
         except httpx.TimeoutException as error:
             raise LLMError(f"Модель не відповіла за {self.config.timeout_seconds:g} с.") from error

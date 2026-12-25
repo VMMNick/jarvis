@@ -120,6 +120,7 @@ class SpeechToText:
             audio,
             language=self._config.language,
             vad_filter=vad,
+            beam_size=self._config.beam_size,
             condition_on_previous_text=False,
             initial_prompt=self._config.prompt or None,
         )

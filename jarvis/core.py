@@ -3,6 +3,8 @@
 import re
 from datetime import datetime
 
+from jarvis.character import describe
+from jarvis.config import AssistantConfig
 from jarvis.executor import Confirm, Executor
 from jarvis.llm import LLM
 from jarvis.memory import Memory
@@ -70,8 +72,14 @@ def system_prompt(now: datetime | None = None, spoken: bool = False) -> str:
 
 class Assistant:
     def __init__(
-        self, llm: LLM, executor: Executor, memory: Memory, history_exchanges: int
+        self,
+        llm: LLM,
+        executor: Executor,
+        memory: Memory,
+        history_exchanges: int,
+        character: AssistantConfig | None = None,
     ) -> None:
+        self._character = describe(character or AssistantConfig())
         self._llm = llm
         self._executor = executor
         self._memory = memory
@@ -84,7 +92,7 @@ class Assistant:
 
     async def ask(self, text: str, channel: str, confirm: Confirm, spoken: bool = False) -> str:
         context = [
-            {"role": "system", "content": system_prompt(spoken=spoken)},
+            {"role": "system", "content": system_prompt(spoken=spoken) + self._character},
             *self._memory.history(channel, self._history_exchanges, self._context_start),
         ]
         exchange: list[dict] = [{"role": "user", "content": text}]

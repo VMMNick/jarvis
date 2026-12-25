@@ -8,7 +8,7 @@ from typing import Any
 
 import tomlkit
 
-from jarvis.config import Config
+from jarvis.config import Config, LLMConfig, STTConfig, TTSConfig, WebConfig
 
 # Ці таблиці вікно показує цілком, тому відсутній у ньому запис треба видалити з файла.
 _LISTS = {("apps",), ("tts", "pronounce")}
@@ -62,6 +62,34 @@ def app_key(path: str, taken: Iterable[str]) -> str:
     while key in taken:
         key, number = f"{base}_{number}", number + 1
     return key
+
+
+def split_arguments(text: str) -> list[str]:
+    """Розбиває рядок за пробілами, крім тих, що в лапках. Зворотна коса риска звичайна."""
+    parts = re.findall(r'(?:[^\s"]|"[^"]*")+', text)
+    return [part.replace('"', "") for part in parts]
+
+
+def join_arguments(arguments: Iterable[str]) -> str:
+    return " ".join(
+        f'"{item}"' if not item or re.search(r"\s", item) else item for item in arguments
+    )
+
+
+def with_defaults(config: Config) -> Config:
+    """Типові значення, крім того, що залежить від ПК: моделі, програми, вимова, адреси."""
+    return Config(
+        llm=LLMConfig(model=config.llm.model, host=config.llm.host),
+        stt=STTConfig(
+            **config.stt.model_dump(include={"model", "device", "compute_type", "prompt"})
+        ),
+        tts=TTSConfig(voice=config.tts.voice, pronounce=config.tts.pronounce),
+        web=WebConfig(allow_local=config.web.allow_local),
+        apps=config.apps,
+        programs=config.programs,
+        files=config.files,
+        weather=config.weather,
+    )
 
 
 def local_addresses(text: str) -> list[str]:

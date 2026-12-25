@@ -1,6 +1,8 @@
 """Набір дозволених функцій."""
 
-from jarvis.config import Config
+from dataclasses import replace
+
+from jarvis.config import Config, ToolsConfig
 from jarvis.executor import Tool
 from jarvis.store import Store
 from jarvis.tools.calculator import calculate_tool
@@ -21,6 +23,19 @@ from jarvis.tools.web import check_url_tool, open_website_tool, web_search_tool
 
 
 def build_tools(config: Config, store: Store | None = None) -> list[Tool]:
+    """Функції, доступні моделі: без вимкнених і з підтвердженням там, де його вимагають."""
+    return apply_policy(all_tools(config, store), config.tools)
+
+
+def apply_policy(tools: list[Tool], policy: ToolsConfig) -> list[Tool]:
+    return [
+        replace(tool, dangerous=True) if tool.name in policy.ask else tool
+        for tool in tools
+        if tool.name not in policy.off
+    ]
+
+
+def all_tools(config: Config, store: Store | None = None) -> list[Tool]:
     store = store or Store(config.memory.path)
     catalog = Catalog(config.apps, config.programs.start_menu)
     folders = allowed_folders(config.files)

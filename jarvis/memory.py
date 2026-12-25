@@ -64,5 +64,21 @@ class Memory:
                 (channel, tool, json.dumps(dict(arguments), ensure_ascii=False), status, result),
             )
 
+    def recent_tools(self, limit: int) -> list[tuple[str, str, str, str]]:
+        """(час за Гринвічем, функція, статус, результат), найновіші спершу."""
+        return self._db.execute(
+            "SELECT created_at, tool, status, result FROM tool_log ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+
+    def delete(self, older_than_days: int = 0) -> None:
+        """Видаляє розмови й журнал: усі або лише старші за вказану кількість днів."""
+        with self._db:
+            for table in ("exchanges", "tool_log"):
+                self._db.execute(
+                    f"DELETE FROM {table} WHERE created_at <= datetime('now', ?)",
+                    (f"-{older_than_days} days",),
+                )
+
     def close(self) -> None:
         self._db.close()

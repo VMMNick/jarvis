@@ -19,11 +19,36 @@ class LLMConfig(_Section):
     think: bool = False
     temperature: float = Field(0.2, ge=0, le=2)
     timeout_seconds: float = Field(120, gt=0)
+    # Обмеження довжини відповіді в токенах; 0 означає без обмеження.
+    max_tokens: int = Field(0, ge=0)
+    # Скільки хвилин після запиту модель лишається в пам'яті відеокарти.
+    keep_alive_minutes: int = Field(30, ge=0)
+
+
+class AssistantConfig(_Section):
+    name: str = ""
+    formal: bool = True
+    length: Literal["short", "normal", "detailed"] = "normal"
+    instructions: str = ""
+
+
+class ToolsConfig(_Section):
+    """Назви функцій, які вимкнено або які щоразу питають дозволу."""
+
+    off: list[str] = []
+    ask: list[str] = []
+
+
+class UIConfig(_Section):
+    theme: Literal["system", "light", "dark"] = "system"
+    scale: float = Field(1.0, ge=0.7, le=2)
 
 
 class MemoryConfig(_Section):
     path: Path = Path("data/jarvis.db")
     history_exchanges: int = Field(6, ge=0)
+    # Старші записи видаляються під час запуску; 0 означає зберігати завжди.
+    keep_days: int = Field(0, ge=0)
 
 
 class WebConfig(_Section):
@@ -45,6 +70,13 @@ class WeatherConfig(_Section):
 
 class VoiceConfig(_Section):
     hotkey: str = "<ctrl>+<shift>+<space>"
+    # hold: утримувати клавіші, поки говорите; toggle: натиснути, сказати, натиснути ще раз.
+    mode: Literal["hold", "toggle"] = "hold"
+    max_seconds: int = Field(30, ge=3, le=300)
+    speak: bool = True
+    # Назви пристроїв; порожній рядок означає типовий пристрій Windows.
+    microphone: str = ""
+    speakers: str = ""
 
 
 class WidgetConfig(_Section):
@@ -57,6 +89,7 @@ class STTConfig(_Section):
     language: str = "uk"
     device: Literal["cuda", "cpu"] = "cuda"
     compute_type: str = "int8_float32"
+    beam_size: int = Field(5, ge=1, le=20)
     prompt: str = ""
 
 
@@ -77,6 +110,8 @@ class AppConfig(_Section):
 
 class Config(_Section):
     llm: LLMConfig
+    assistant: AssistantConfig = AssistantConfig()
+    tools: ToolsConfig = ToolsConfig()
     memory: MemoryConfig = MemoryConfig()
     web: WebConfig = WebConfig()
     programs: ProgramsConfig = ProgramsConfig()
@@ -87,6 +122,7 @@ class Config(_Section):
     stt: STTConfig = STTConfig()
     tts: TTSConfig = TTSConfig()
     apps: dict[str, AppConfig] = {}
+    ui: UIConfig = UIConfig()
 
 
 def load_config(path: Path) -> Config:

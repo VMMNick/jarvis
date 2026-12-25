@@ -89,7 +89,8 @@ class _Holos:
 
 
 class TextToSpeech:
-    def __init__(self, config: TTSConfig) -> None:
+    def __init__(self, config: TTSConfig, speakers: str = "") -> None:
+        self._speakers = speakers
         self._voice = (_Holos if config.voice.startswith("holos-") else _Piper)(config)
         self._pronounce = config.pronounce
 
@@ -101,11 +102,18 @@ class TextToSpeech:
         """Озвучує текст; stop перериває його посеред речення."""
         import sounddevice
 
+        from jarvis.speech.devices import find
+
         stream = None
         try:
             for rate, audio in self.synthesize(text):
                 if stream is None:
-                    stream = sounddevice.OutputStream(samplerate=rate, channels=1, dtype="int16")
+                    stream = sounddevice.OutputStream(
+                        device=find(self._speakers, "output"),
+                        samplerate=rate,
+                        channels=1,
+                        dtype="int16",
+                    )
                     stream.start()
                 block = rate // 20
                 for start in range(0, len(audio), block):
