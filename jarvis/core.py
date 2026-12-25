@@ -4,10 +4,12 @@ import re
 from datetime import datetime
 
 from jarvis.character import describe
-from jarvis.config import AssistantConfig
-from jarvis.executor import Confirm, Executor
+from jarvis.config import AssistantConfig, ScenarioConfig
+from jarvis.executor import Confirm, Executor, ToolResult
 from jarvis.llm import LLM
 from jarvis.memory import Memory
+from jarvis.scenarios import NAME as SCENARIO
+from jarvis.scenarios import asks_to_stop, cannot_stop, find, find_stopped
 
 MAX_STEPS = 5
 NOT_CONFIRMED = "Без вашого підтвердження нічого не роблю."
@@ -86,7 +88,9 @@ class Assistant:
         memory: Memory,
         history_exchanges: int,
         character: AssistantConfig | None = None,
+        scenarios: list[ScenarioConfig] | None = None,
     ) -> None:
+        self._scenarios = scenarios or []
         self._character = describe(character or AssistantConfig())
         self._llm = llm
         self._executor = executor
@@ -99,6 +103,15 @@ class Assistant:
         self._context_start = self._memory.last_id()
 
     async def ask(self, text: str, channel: str, confirm: Confirm, spoken: bool = False) -> str:
+        if scenario := find(text, self._scenarios):
+            return await self._run_scenario(text, scenario, channel, confirm)
+        if scenario := find_stopped(text, self._scenarios):
+            answer = cannot_stop(scenario)
+            messages = [("user", text), ("assistant", answer)]
+            self._memory.add_exchange(
+                channel, [{"role": role, "content": content} for role, content in messages]
+            )
+            return answer
         context = [
             {"role": "system", "content": system_prompt(spoken=spoken) + self._character},
             *self._memory.history(channel, self._history_exchanges, self._context_start),
@@ -127,7 +140,10 @@ class Assistant:
             results = []
             for call in reply.tool_calls:
                 name, arguments = call.function.name, call.function.arguments
-                result = await self._executor.execute(name, arguments, confirm)
+                if name == SCENARIO and asks_to_stop(text):
+                    result = ToolResult("rejected", "Вимкнути сценарій не можна.")
+                else:
+                    result = await self._executor.execute(name, arguments, confirm)
                 results.append((name, result))
                 self._memory.log_tool(channel, name, arguments, result.status, result.text)
                 exchange.append(
@@ -145,5 +161,22 @@ class Assistant:
                 answer = " ".join(result.text for _, result in results)
                 break
         exchange.append({"role": "assistant", "content": answer})
+        self._memory.add_exchange(channel, exchange)
+        return answer
+
+    async def _run_scenario(self, text: str, name: str, channel: str, confirm: Confirm) -> str:
+        """Без моделі: відповідь одразу, а вибір сценарію не залежить від її настрою."""
+        arguments = {"name": name}
+        result = await self._executor.execute(SCENARIO, arguments, confirm)
+        self._memory.log_tool(channel, SCENARIO, arguments, result.status, result.text)
+        answer = NOT_CONFIRMED if result.status == "declined" else result.text
+        call = {"function": {"name": SCENARIO, "arguments": arguments}}
+        content = f"[{result.status}] {result.text}"
+        exchange = [
+            {"role": "user", "content": text},
+            {"role": "assistant", "tool_calls": [call]},
+            {"role": "tool", "tool_name": SCENARIO, "content": content},
+            {"role": "assistant", "content": answer},
+        ]
         self._memory.add_exchange(channel, exchange)
         return answer

@@ -36,6 +36,7 @@ async def _main(config: Config, voice: bool, view: View | None = None) -> None:
             memory,
             config.memory.history_exchanges,
             config.assistant,
+            config.scenarios,
         )
         if voice:
             await run_voice(assistant, config, store, view)

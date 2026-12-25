@@ -24,7 +24,13 @@ from jarvis.tools.web import check_url_tool, open_website_tool, web_search_tool
 
 def build_tools(config: Config, store: Store | None = None) -> list[Tool]:
     """Функції, доступні моделі: без вимкнених і з підтвердженням там, де його вимагають."""
-    return apply_policy(all_tools(config, store), config.tools)
+    # Імпорт тут, бо сценарії самі складаються з цих функцій.
+    from jarvis.scenarios import scenario_tool
+
+    tools = apply_policy(all_tools(config, store), config.tools)
+    if config.scenarios:
+        tools.append(scenario_tool(config.scenarios, tools))
+    return tools
 
 
 def apply_policy(tools: list[Tool], policy: ToolsConfig) -> list[Tool]:

@@ -37,12 +37,37 @@ def _apply(table, before: Mapping, after: Mapping, place: tuple[str, ...]) -> No
         old = before.get(key)
         if value == old:
             continue
+        if key == "scenarios":
+            # Порожній список наприкінці файла потрапив би в сусідню таблицю.
+            if value:
+                table[key] = _tables(value)
+            elif key in table:
+                del table[key]
+            continue
         if isinstance(value, Mapping):
             if key not in table:
                 table[key] = tomlkit.table(is_super_table=(*place, key) == ("apps",))
             _apply(table[key], old or {}, value, (*place, key))
         else:
             table[key] = _item(value)
+
+
+def _tables(items: Iterable[Mapping]) -> Any:
+    """[[scenarios]], де кожна дія займає один рядок."""
+    tables = tomlkit.aot()
+    for item in items:
+        table = tomlkit.table()
+        for key, value in item.items():
+            if key == "steps":
+                steps = tomlkit.array().multiline(True)
+                for step in value:
+                    line = tomlkit.inline_table()
+                    line.update({name: _item(text) for name, text in step.items()})
+                    steps.append(line)
+                value = steps
+            table[key] = value
+        tables.append(table)
+    return tables
 
 
 def _item(value: Any) -> Any:
@@ -77,7 +102,7 @@ def join_arguments(arguments: Iterable[str]) -> str:
 
 
 def with_defaults(config: Config) -> Config:
-    """Типові значення, крім того, що залежить від ПК: моделі, програми, вимова, адреси."""
+    """Типові значення, крім того, що залежить від ПК: моделі, програми, вимова, адреси, сценарії."""
     return Config(
         llm=LLMConfig(model=config.llm.model, host=config.llm.host),
         stt=STTConfig(
@@ -86,6 +111,7 @@ def with_defaults(config: Config) -> Config:
         tts=TTSConfig(voice=config.tts.voice, pronounce=config.tts.pronounce),
         web=WebConfig(allow_local=config.web.allow_local),
         apps=config.apps,
+        scenarios=config.scenarios,
         programs=config.programs,
         files=config.files,
         weather=config.weather,

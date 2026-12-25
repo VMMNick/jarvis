@@ -195,3 +195,54 @@ def test_permission_changes_its_color(panel):
     switch = panel._tools["computer"]
     switch.set("Вимкнено")
     assert switch.cget("selected_color") == PERMISSION_COLORS["Вимкнено"]
+
+
+def test_scenarios_are_edited_and_saved(panel):
+    panel._add_template("Робочий режим")
+    card = panel._cards[0]
+    card._phrases.insert(0, "Час працювати, До роботи")
+    card.steps.add("lock")
+    card.steps._raise(card.steps._rows[1])
+    assert panel.save()
+    (item,) = load_config(panel._path).scenarios
+    assert (item.name, item.phrases) == ("Робочий режим", ["Час працювати", "До роботи"])
+    assert [(step.do, step.value) for step in item.steps] == [
+        ("open_app", "Chrome"),
+        ("open_app", "VS Code"),
+        ("volume", "30"),
+        ("lock", ""),
+    ]
+    source = panel._path.read_bytes()
+    assert panel.save()
+    assert panel._path.read_bytes() == source
+    panel._reset()
+    panel.show("Сценарії")
+    assert panel.save()
+    assert len(load_config(panel._path).scenarios) == 1
+    panel._remove_card(panel._cards[0])
+    assert panel.save()
+    assert load_config(panel._path).scenarios == []
+
+
+def test_unfinished_scenario_is_not_saved(panel):
+    source = panel._path.read_bytes()
+    panel._add_template("Порожній")
+    assert not panel.save()
+    assert "назву" in panel._status.cget("text")
+    panel._cards[0]._name.insert(0, "Гра")
+    assert not panel.save()
+    assert "заповніть поле" in panel._status.cget("text")
+    assert panel._path.read_bytes() == source
+
+
+def test_scenario_is_tried_without_saving(panel):
+    panel._add_template("Порожній")
+    card = panel._cards[0]
+    card._name.insert(0, "Вітання")
+    card.steps._remove(card.steps._rows[0])
+    card.steps.add("say", "Гарного дня!")
+    panel._try_scenario(card)
+    while card.test.cget("state") == "disabled":
+        panel.update()
+    assert panel._status.cget("text") == "Гарного дня!"
+    assert load_config(panel._path).scenarios == []

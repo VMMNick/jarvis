@@ -1,5 +1,6 @@
 """Вікно налаштувань: python -m jarvis --settings"""
 
+import asyncio
 import itertools
 import logging
 import os
@@ -17,11 +18,12 @@ from typing import Any
 import customtkinter as ctk
 from pydantic import ValidationError
 
-from jarvis import autostart, launcher
-from jarvis.config import Config, LLMConfig, TTSConfig, load_config
-from jarvis.executor import Tool
+from jarvis import autostart, launcher, windows
+from jarvis.config import Config, LLMConfig, ScenarioConfig, StepConfig, TTSConfig, load_config
+from jarvis.executor import Executor, Tool, ToolArgs
 from jarvis.icon import FILE as ICON
 from jarvis.memory import Memory
+from jarvis.scenarios import ACTIONS, NAME, problem
 from jarvis.settings import (
     app_key,
     hotkey_from_keys,
@@ -33,7 +35,7 @@ from jarvis.settings import (
     with_defaults,
 )
 from jarvis.store import Store
-from jarvis.tools import all_tools
+from jarvis.tools import all_tools, build_tools
 from jarvis.windows import is_known_folder
 
 VOICES = {
@@ -75,6 +77,22 @@ WIDGET_MODES = {
     "Завжди на екрані": "always",
     "Не показувати": "off",
 }
+STEP_KINDS = {action.title: key for key, action in ACTIONS.items()}
+# Заготовки, які користувач змінює під себе.
+SCENARIO_TEMPLATES = {
+    "Порожній": ("", [("open_app", "")]),
+    "Робочий режим": (
+        "Робочий режим",
+        [("open_app", "VS Code"), ("open_app", "Chrome"), ("volume", "30")],
+    ),
+    "Доброго ранку": (
+        "Доброго ранку",
+        [("say", "Доброго ранку!"), ("weather", ""), ("reminders", "")],
+    ),
+    "Відпочинок": ("Відпочинок", [("open_website", "https://youtube.com"), ("volume", "50")]),
+    "Кінець роботи": ("Кінець роботи", [("close_app", "VS Code"), ("shutdown", "")]),
+}
+ADD_SCENARIO = "Додати сценарій"
 RECORD_SECONDS = 3
 JOURNAL_LINES = 100
 
@@ -89,6 +107,7 @@ ACCENTS = {
     "Голос": ("#1f6aa5", "#6db3e8"),
     "Розпізнавання": ("#0f766e", "#4fc4b8"),
     "Уміння": ("#4f55c0", "#a0a5f5"),
+    "Сценарії": ("#5c6818", "#b9c95c"),
     "Програми": ("#b4500f", "#f0a064"),
     "Погода й файли": ("#0e7490", "#5cc3de"),
     "Сайти": ("#2f7a3b", "#7bcb88"),
@@ -181,6 +200,8 @@ def _tint(widget, accent: tuple[str, str]) -> None:
     match widget:
         case Rows():
             widget.accent = accent
+        case Steps():
+            widget.tint(accent)
         case ctk.CTkOptionMenu():
             widget.configure(fg_color=color, button_color=hover, button_hover_color=hover)
         case ctk.CTkSwitch():
@@ -294,6 +315,126 @@ class Rows(ctk.CTkFrame):
         if path := pick_program():
             entry.delete(0, "end")
             entry.insert(0, path)
+
+
+class Steps(ctk.CTkFrame):
+    """Дії сценарію по черзі: що зробити й, якщо треба, з чим."""
+
+    def __init__(self, master) -> None:
+        super().__init__(master, fg_color="transparent")
+        self._rows: list[tuple[ctk.CTkFrame, Choice, ctk.CTkEntry]] = []
+        self._accent: tuple[str, str] | None = None
+
+    def add(self, do: str = "open_app", value: str = "") -> None:
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        # Поле ховається, а кнопки лишаються на місці.
+        row.grid_columnconfigure(1, minsize=268)
+        entry = ctk.CTkEntry(row, width=260)
+        choice = Choice(row, STEP_KINDS, do, command=lambda _: self._match(choice, entry))
+        self._match(choice, entry)
+        if value:
+            entry.insert(0, value)
+        item = (row, choice, entry)
+        choice.grid(row=0, column=0, padx=(0, 8))
+        for column, (text, command) in enumerate(
+            (("↑", self._raise), ("✕", self._remove)), start=2
+        ):
+            ctk.CTkButton(
+                row,
+                text=text,
+                width=30,
+                fg_color="transparent",
+                text_color=MUTED,
+                hover_color=("gray80", "gray30"),
+                command=lambda command=command: command(item),
+            ).grid(row=0, column=column)
+        row.pack(anchor="w", pady=3)
+        self._rows.append(item)
+        if self._accent:
+            _tint(row, self._accent)
+
+    def tint(self, accent: tuple[str, str]) -> None:
+        self._accent = accent
+
+    def values(self) -> list[dict[str, str]]:
+        return [
+            {
+                "do": choice.value(),
+                "value": entry.get().strip() if ACTIONS[choice.value()].field else "",
+            }
+            for _, choice, entry in self._rows
+        ]
+
+    def _match(self, choice: Choice, entry: ctk.CTkEntry) -> None:
+        action = ACTIONS[choice.value()]
+        if action.field:
+            entry.configure(placeholder_text=action.hint)
+            entry.grid(row=0, column=1, sticky="w")
+        else:
+            entry.grid_remove()
+
+    def _raise(self, item) -> None:
+        index = self._rows.index(item)
+        if index:
+            above = self._rows[index - 1]
+            self._rows[index - 1], self._rows[index] = item, above
+            item[0].pack(before=above[0], anchor="w", pady=3)
+
+    def _remove(self, item) -> None:
+        self._rows.remove(item)
+        item[0].destroy()
+
+
+class ScenarioCard(ctk.CTkFrame):
+    """Один сценарій: назва, інші фрази, дії."""
+
+    def __init__(
+        self,
+        master,
+        scenario: ScenarioConfig | None,
+        test: Callable[["ScenarioCard"], None],
+        remove: Callable[["ScenarioCard"], None],
+    ) -> None:
+        super().__init__(master, fg_color=CARD)
+        self._name = self._field("Назва", "Скажіть її, щоб запустити", scenario and scenario.name)
+        phrases = ", ".join(scenario.phrases) if scenario else ""
+        self._phrases = self._field("Інші фрази", "Через кому, необов'язково", phrases)
+        self.steps = Steps(self)
+        self.steps.pack(fill="x", padx=16, pady=(6, 0))
+        for step in scenario.steps if scenario else ():
+            self.steps.add(step.do, step.value)
+        line = ctk.CTkFrame(self, fg_color="transparent")
+        line.pack(fill="x", padx=16, pady=(8, 16))
+        ctk.CTkButton(line, text="Додати дію", width=120, command=self.steps.add).pack(side="left")
+        self.test = ctk.CTkButton(line, text="Спробувати", width=120, command=lambda: test(self))
+        self.test.pack(side="left", padx=8)
+        ctk.CTkButton(
+            line,
+            text="Видалити сценарій",
+            width=140,
+            fg_color="transparent",
+            text_color=MUTED,
+            hover_color=("gray80", "gray30"),
+            command=lambda: remove(self),
+        ).pack(side="right")
+
+    def values(self) -> dict[str, Any]:
+        phrases = (phrase.strip() for phrase in self._phrases.get().split(","))
+        return {
+            "name": self._name.get().strip(),
+            "phrases": [phrase for phrase in phrases if phrase],
+            "steps": self.steps.values(),
+        }
+
+    def _field(self, title: str, hint: str, text: str | None) -> ctk.CTkEntry:
+        line = ctk.CTkFrame(self, fg_color="transparent")
+        line.pack(fill="x", padx=16, pady=(12 if title == "Назва" else 6, 0))
+        ctk.CTkLabel(line, text=title, width=90, anchor="w").pack(side="left")
+        entry = ctk.CTkEntry(line, width=408, placeholder_text=hint)
+        if text:
+            entry.insert(0, text)
+        entry.pack(side="left")
+        return entry
 
 
 def _use_icon(window: ctk.CTk) -> None:
@@ -550,6 +691,82 @@ class Panel(ctk.CTk):
                 switch.set(ASK if asks else ALLOW)
             switch.pack()
             self._tools[tool.name] = switch
+
+    def _scenarios_page(self, config: Config) -> None:
+        page = self._page("Сценарії")
+        ctk.CTkLabel(
+            page,
+            text="Одна фраза виконує кілька дій по черзі. Скажіть «Увімкни робочий режим» "
+            "або просто назву. Щоб увімкнути музику, додайте «Відкрити сайт» із посиланням "
+            "на відео чи плейлист YouTube.",
+            text_color=MUTED,
+            wraplength=620,
+            justify="left",
+        ).pack(anchor="w", padx=8, pady=(0, 6))
+        self._cards: list[ScenarioCard] = []
+        self._cards_frame = ctk.CTkFrame(page, fg_color="transparent")
+        self._cards_frame.pack(fill="x")
+        for scenario in config.scenarios:
+            self._add_card(scenario)
+        self._templates = ctk.CTkOptionMenu(
+            page, width=230, values=list(SCENARIO_TEMPLATES), command=self._add_template
+        )
+        self._templates.set(ADD_SCENARIO)
+        self._templates.pack(anchor="w", padx=8, pady=(8, 16))
+
+    def _add_card(self, scenario: ScenarioConfig | None) -> ScenarioCard:
+        card = ScenarioCard(self._cards_frame, scenario, self._try_scenario, self._remove_card)
+        card.pack(fill="x", padx=8, pady=4)
+        _tint(card, ACCENTS["Сценарії"])
+        self._cards.append(card)
+        return card
+
+    def _add_template(self, title: str) -> None:
+        self._templates.set(ADD_SCENARIO)
+        name, steps = SCENARIO_TEMPLATES[title]
+        steps = [{"do": do, "value": value} for do, value in steps]
+        # Порожня назва дозволена лише тут, до збереження.
+        self._add_card(ScenarioConfig.model_construct(name=name, phrases=[], steps=[]))
+        for step in steps:
+            self._cards[-1].steps.add(**step)
+
+    def _remove_card(self, card: ScenarioCard) -> None:
+        self._cards.remove(card)
+        card.destroy()
+
+    def _scenarios_values(self) -> dict[str, Any]:
+        return {"scenarios": [card.values() for card in self._cards]}
+
+    def _try_scenario(self, card: ScenarioCard) -> None:
+        scenario = card.values()
+        try:
+            _check_scenarios([scenario])
+        except InvalidSettings as error:
+            self._say(str(error), error=True)
+            return
+        # Решта налаштувань збережені: незбережене на інших сторінках тут не діє.
+        config = self._config.model_copy(
+            update={"scenarios": [ScenarioConfig.model_validate(scenario)]}
+        )
+        card.test.configure(state="disabled", text="Виконую…")
+
+        def work():
+            store = Store(config.memory.path)
+            try:
+                executor = Executor(build_tools(config, store))
+                return asyncio.run(executor.execute(NAME, {"name": scenario["name"]}, _confirm))
+            finally:
+                store.close()
+
+        def done(result, error: Exception | None) -> None:
+            if card.winfo_exists():
+                card.test.configure(state="normal", text="Спробувати")
+            if error:
+                self._say(f"Не вдалося виконати: {error}", error=True)
+            else:
+                self._say(result.text, error=result.status != "ok")
+
+        self._background(work, done)
 
     def _apps_page(self, config: Config) -> None:
         page = self._page("Програми")
@@ -1052,6 +1269,7 @@ class Panel(ctk.CTk):
     def save(self) -> bool:
         try:
             values = self.collect()
+            _check_scenarios(values.get("scenarios", []))
             save(self._path, self._saved, values)
         except InvalidSettings as error:
             self._say(str(error), error=True)
@@ -1278,7 +1496,9 @@ class Panel(ctk.CTk):
         try:
             values = _dump(self._config)
             for section, fields in self.collect().items():
-                values[section] = values[section] | fields if section != "apps" else fields
+                values[section] = (
+                    fields if section in ("apps", "scenarios") else values[section] | fields
+                )
             current = Config.model_validate(values)
         except (InvalidSettings, ValueError) as error:
             self._say(str(error), error=True)
@@ -1361,6 +1581,7 @@ _PAGES: dict[str, tuple[Callable[[Panel, Config], None], Callable[[Panel], dict[
     "Голос": (Panel._voice_page, Panel._voice_values),
     "Розпізнавання": (Panel._speech_page, Panel._speech_values),
     "Уміння": (Panel._tools_page, Panel._tools_values),
+    "Сценарії": (Panel._scenarios_page, Panel._scenarios_values),
     "Програми": (Panel._apps_page, Panel._apps_values),
     "Погода й файли": (Panel._data_page, Panel._data_values),
     "Сайти": (Panel._sites_page, Panel._sites_values),
@@ -1368,6 +1589,26 @@ _PAGES: dict[str, tuple[Callable[[Panel, Config], None], Callable[[Panel], dict[
     "Пам'ять": (Panel._memory_page, Panel._memory_values),
     "Система": (Panel._system_page, Panel._system_values),
 }
+
+
+async def _confirm(tool: Tool, args: ToolArgs) -> bool:
+    return await asyncio.to_thread(windows.ask, tool.confirmation(args))
+
+
+def _check_scenarios(scenarios: list[dict[str, Any]]) -> None:
+    names = set()
+    for scenario in scenarios:
+        name = scenario["name"]
+        if not name:
+            raise InvalidSettings("Сценарії: дайте назву кожному сценарію.")
+        if name.lower() in names:
+            raise InvalidSettings(f"Сценарії: назва «{name}» повторюється.")
+        names.add(name.lower())
+        if not scenario["steps"]:
+            raise InvalidSettings(f"Сценарії: додайте хоча б одну дію до «{name}».")
+        for step in scenario["steps"]:
+            if wrong := problem(StepConfig(**step)):
+                raise InvalidSettings(f"Сценарій «{name}». {wrong}")
 
 
 def _known_tools(config: Config) -> list[Tool]:

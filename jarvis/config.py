@@ -108,6 +108,40 @@ class AppConfig(_Section):
     args: list[str] = []
 
 
+class StepConfig(_Section):
+    """Одна дія сценарію. Значення кожної описано в scenarios.ACTIONS."""
+
+    model_config = ConfigDict(extra="forbid", coerce_numbers_to_str=True)
+
+    do: Literal[
+        "open_app",
+        "open_website",
+        "open_file",
+        "close_app",
+        "media",
+        "volume",
+        "brightness",
+        "say",
+        "weather",
+        "reminders",
+        "wait",
+        "show_desktop",
+        "bluetooth_on",
+        "screen_off",
+        "lock",
+        "sleep",
+        "shutdown",
+    ]
+    value: str = ""
+
+
+class ScenarioConfig(_Section):
+    name: str = Field(min_length=1)
+    # Інші фрази, які його вмикають; назва працює завжди.
+    phrases: list[str] = []
+    steps: list[StepConfig] = []
+
+
 class Config(_Section):
     llm: LLMConfig
     assistant: AssistantConfig = AssistantConfig()
@@ -122,6 +156,7 @@ class Config(_Section):
     stt: STTConfig = STTConfig()
     tts: TTSConfig = TTSConfig()
     apps: dict[str, AppConfig] = {}
+    scenarios: list[ScenarioConfig] = []
     ui: UIConfig = UIConfig()
 
 
