@@ -6,6 +6,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+# «Відкриваю Chrome.»: у відповіді назва завжди однакова, хоч би як програму назвали.
+_OPENED = "Відкриваю "
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS exchanges (
     id INTEGER PRIMARY KEY,
@@ -75,6 +78,17 @@ class Memory:
             "SELECT created_at, tool, status, result FROM tool_log ORDER BY id DESC LIMIT ?",
             (limit,),
         ).fetchall()
+
+    def usual_programs(self, limit: int = 5, days: int = 30, at_least: int = 3) -> list[str]:
+        """Програми, які відкривали щонайменше в at_least різних днів за останні days днів."""
+        rows = self._db.execute(
+            "SELECT result FROM tool_log WHERE tool = 'open_app' AND status = 'ok' "
+            "AND result LIKE ? AND created_at > datetime('now', ?) GROUP BY result "
+            "HAVING count(DISTINCT date(created_at)) >= ? "
+            "ORDER BY count(DISTINCT date(created_at)) DESC, result LIMIT ?",
+            (f"{_OPENED}%", f"-{days} days", at_least, limit),
+        ).fetchall()
+        return [result.removeprefix(_OPENED).rstrip(".") for (result,) in rows]
 
     def delete(self, older_than_days: int = 0) -> None:
         """Видаляє розмови й журнал: усі або лише старші за вказану кількість днів."""

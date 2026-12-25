@@ -143,7 +143,7 @@ def test_shipped_config_and_tools():
     config = load_config(ROOT / "config.toml")
     assert config.memory.path == ROOT / "data" / "jarvis.db"
     tools = build_tools(config)
-    assert len({tool.name for tool in tools}) == len(tools) == 27
+    assert len({tool.name for tool in tools}) == len(tools) == 30
     assert all(tool.title for tool in tools)
     for schema in Executor(tools).schemas():
         # Малій моделі потрібні прості схеми без варіантів із null.

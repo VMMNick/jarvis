@@ -6,6 +6,7 @@ import logging
 import os
 import queue
 import shutil
+import sqlite3
 import subprocess
 import threading
 import tomllib
@@ -39,6 +40,8 @@ from jarvis.settings import (
 from jarvis.store import Store
 from jarvis.tools import all_tools, build_tools, mail
 from jarvis.tools.calendar import Calendars, clean_address
+from jarvis.tools.profile import MAX_TOTAL
+from jarvis.tools.profile import problem as fact_problem
 from jarvis.windows import is_known_folder
 
 VOICES = {
@@ -65,6 +68,7 @@ PRECISIONS = {
     "Висока (float16)": "float16",
     "Найвища (float32)": "float32",
 }
+WAKE_SENSITIVITIES = {"Низька": "low", "Звичайна": "normal", "Висока": "high"}
 HOTKEY_MODES = {"Утримувати": "hold", "Натиснути двічі": "toggle"}
 LENGTHS = {"Якнайкоротші": "short", "Звичайні": "normal", "Докладні": "detailed"}
 FORMS = {"На «ви»": True, "На «ти»": False}
@@ -489,6 +493,8 @@ class Panel(ctk.CTk):
         self._saved: dict[str, Any] = {}
         # Усе з відновленої копії або типових значень, доки його не збережено.
         self._draft: dict[str, Any] = {}
+        # Факти про користувача, показані на сторінці «Пам'ять»: вони живуть у базі.
+        self._known_facts: list[str] = []
         self._sidebar = ctk.CTkFrame(self, width=180, corner_radius=0)
         self._sidebar.grid(row=0, column=0, rowspan=2, sticky="ns")
         ctk.CTkLabel(self._sidebar, text="Jarvis", font=ctk.CTkFont(size=22, weight="bold")).pack(
@@ -547,6 +553,23 @@ class Panel(ctk.CTk):
             HOTKEY_MODES,
             config.voice.mode,
         )
+        self._wake = self._switch(
+            self._row(
+                page,
+                "Відгукуватися на «Hey Jarvis»",
+                "Мікрофон буде ввімкнений постійно, але звук не покидає ПК і не зберігається.",
+            ),
+            config.voice.wake,
+        )
+        self._sensitivity = Choice(
+            self._row(
+                page,
+                "Чутливість до «Hey Jarvis»",
+                "Вища, якщо Jarvis вас не чує, нижча, якщо озивається без потреби.",
+            ),
+            WAKE_SENSITIVITIES,
+            config.voice.wake_sensitivity,
+        )
         self._max_seconds = Slider(
             self._row(page, "Найдовша фраза", "Після цього запис зупиняється сам."),
             5,
@@ -599,6 +622,8 @@ class Panel(ctk.CTk):
         for widget in (
             self._hotkey,
             self._mode,
+            self._wake,
+            self._sensitivity,
             self._max_seconds,
             self._speak,
             self._voice,
@@ -997,13 +1022,31 @@ class Panel(ctk.CTk):
         )
         delete = self._button(
             self._row(
-                page, "Видалити історію", "Розмови й журнал. Нотатки й нагадування лишаться."
+                page,
+                "Видалити історію",
+                "Розмови й журнал. Нотатки, нагадування й відоме про вас лишаться.",
             ),
             "Видалити…",
             self._delete_history,
         )
         for widget in (self._history, self._keep_days, delete):
             widget.pack()
+        self._about_user = self._switch(
+            self._row(
+                page,
+                "Пам'ятати про мене",
+                "Уподобання, звички й програми, які ви відкриваєте найчастіше. Лише на цьому ПК.",
+            ),
+            config.memory.about_user,
+        )
+        self._about_user.pack()
+        card = self._card(
+            page,
+            "Що Jarvis знає про вас",
+            "Один факт у рядку. Можна виправляти, видаляти й дописувати свої.",
+        )
+        self._facts = self._textbox(card, "", 140)
+        self._show_facts()
         card = self._card(page, "Журнал дій", "Що Jarvis робив останнім часом.")
         self._journal = self._textbox(card, "", 260)
         self._show_journal()
@@ -1217,6 +1260,8 @@ class Panel(ctk.CTk):
             "voice": {
                 "hotkey": self._hotkey.value(),
                 "mode": self._mode.value(),
+                "wake": bool(self._wake.get()),
+                "wake_sensitivity": self._sensitivity.value(),
                 "max_seconds": self._max_seconds.value(),
                 "speak": bool(self._speak.get()),
                 "microphone": self._microphone.value(),
@@ -1300,6 +1345,7 @@ class Panel(ctk.CTk):
             "memory": {
                 "history_exchanges": self._history.value(),
                 "keep_days": self._keep_days.value(),
+                "about_user": bool(self._about_user.get()),
             },
         }
 
@@ -1358,11 +1404,13 @@ class Panel(ctk.CTk):
         try:
             values = self.collect()
             _check_scenarios(values.get("scenarios", []))
+            facts = self._collect_facts()
             save(self._path, self._saved, values)
+            self._save_facts(facts)
         except InvalidSettings as error:
             self._say(str(error), error=True)
             return False
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, sqlite3.Error) as error:
             self._say(f"Не вдалося зберегти: {error}", error=True)
             return False
         self._saved, self._draft = self._saved | values, {}
@@ -1515,6 +1563,46 @@ class Panel(ctk.CTk):
         self._journal.delete("1.0", "end")
         self._journal.insert("1.0", "\n".join(lines) or "Поки порожньо.")
         self._journal.configure(state="disabled")
+
+    def _show_facts(self) -> None:
+        store = Store(self._config.memory.path)
+        try:
+            self._known_facts = [fact.text for fact in store.facts()]
+        finally:
+            store.close()
+        self._facts.delete("1.0", "end")
+        self._facts.insert("1.0", "\n".join(self._known_facts))
+
+    def _collect_facts(self) -> list[str]:
+        if "Пам'ять" not in self._pages:
+            return self._known_facts
+        lines = [" ".join(line.split()) for line in self._facts.get("1.0", "end").splitlines()]
+        facts = list(dict.fromkeys(line for line in lines if line))
+        for fact in facts:
+            if fact not in self._known_facts and (wrong := fact_problem(fact)):
+                raise InvalidSettings(f"Пам'ять, «{fact[:40]}»: {wrong}")
+        if facts != self._known_facts and sum(map(len, facts)) > MAX_TOTAL:
+            raise InvalidSettings(
+                f"Пам'ять: усі факти разом мають вміститися в {MAX_TOTAL} символів."
+            )
+        return facts
+
+    def _save_facts(self, facts: list[str]) -> None:
+        """Лише зміни: Jarvis міг запам'ятати щось нове, поки вікно відкрите."""
+        if facts == self._known_facts:
+            return
+        store = Store(self._config.memory.path)
+        try:
+            stored = store.facts()
+            for fact in stored:
+                if fact.text in self._known_facts and fact.text not in facts:
+                    store.delete_fact(fact.id)
+            for text in facts:
+                if text not in self._known_facts and text not in [fact.text for fact in stored]:
+                    store.add_fact(text)
+        finally:
+            store.close()
+        self._show_facts()
 
     def _show_accounts(self) -> None:
         for frame in (self._calendars, self._mail_state):
@@ -1818,7 +1906,7 @@ class Panel(ctk.CTk):
     def _keep_changes(self) -> bool:
         """Питає про незбережені зміни; False означає, що вікно закривати не можна."""
         try:
-            changed = self.collect() != self._saved
+            changed = self.collect() != self._saved or self._collect_facts() != self._known_facts
         except InvalidSettings:
             changed = True
         if not changed:

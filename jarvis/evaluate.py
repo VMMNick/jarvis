@@ -21,7 +21,7 @@ from jarvis.text import similarity
 from jarvis.tools import build_tools
 
 # Тут достатньо збігу частини: https:// в адресі або інші слова в тексті не є помилкою.
-_PARTIAL = {"url", "text", "query", "topic", "city", "sender"}
+_PARTIAL = {"url", "text", "query", "topic", "city", "facts", "language", "instruction", "sender"}
 _GREETING = {"role": "user", "content": "Привіт"}
 CASES = Path(__file__).with_name("commands.toml")
 

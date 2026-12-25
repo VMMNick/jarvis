@@ -14,7 +14,7 @@ EXECUTOR = Executor(build_tools(load_config(Path(__file__).parents[1] / "config.
 
 def test_cases_match_shipped_tools():
     cases = load_cases()
-    assert len(cases) == 97
+    assert len(cases) == 104
     schemas = {s["function"]["name"]: s["function"]["parameters"] for s in EXECUTOR.schemas()}
     for case in cases:
         if case.tool:

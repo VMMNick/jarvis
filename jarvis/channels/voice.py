@@ -1,4 +1,4 @@
-"""Голосовий режим: утримуйте клавіші, говоріть, відпустіть."""
+"""Голосовий режим: утримуйте клавіші й говоріть або скажіть «Hey Jarvis»."""
 
 import asyncio
 import contextlib
@@ -18,6 +18,7 @@ from jarvis.llm import LLMError
 from jarvis.reminders import watch
 from jarvis.speech.microphone import MicrophoneError
 from jarvis.speech.stt import SAMPLE_RATE
+from jarvis.speech.wake import WakeListener, addressed
 from jarvis.store import Store
 
 MIN_SECONDS = 0.3
@@ -67,6 +68,8 @@ class VoiceChannel:
         self._speech: asyncio.Task | None = None
         # Нагадування не звучить, поки користувач говорить або чекає на відповідь.
         self._turn = asyncio.Lock()
+        # Фраза, яку зараз записує WakeListener після «Hey Jarvis».
+        self._phrase: asyncio.Future[np.ndarray | None] | None = None
 
     def key_down(self) -> None:
         if self.paused:
@@ -84,11 +87,26 @@ class VoiceChannel:
     def new_conversation(self) -> None:
         self._assistant.new_conversation()
 
+    def wake_heard(self) -> None:
+        # Поки триває запис або Jarvis думає, звертання не перериває розмову.
+        if self.paused or self._turn.locked() or not self._keys.empty():
+            return
+        self.stop_speaking()
+        self._phrase = asyncio.get_running_loop().create_future()
+        self._keys.put_nowait(True)
+
+    def wake_phrase(self, audio: np.ndarray | None) -> None:
+        if self._phrase is not None and not self._phrase.done():
+            self._phrase.set_result(audio)
+
     async def run(self) -> None:
         while True:
             if await self._keys.get():
                 async with self._turn:
-                    await self.handle_press()
+                    if self._phrase is None:
+                        await self.handle_press()
+                    else:
+                        await self.handle_wake()
 
     async def announce(self, text: str) -> None:
         """Озвучує нагадування, щойно закінчиться поточна розмова."""
@@ -110,6 +128,39 @@ class VoiceChannel:
         if not text:
             self._view.show(State.READY, "Не розчув, спробуйте ще раз.")
             return
+        await self._answer(text)
+
+    async def handle_wake(self) -> None:
+        """Те саме, але кінець фрази визначає тиша, а не клавіші."""
+        await self.wait_speech()
+        self._view.show(State.LISTENING)
+        phrase, pressed = self._phrase, asyncio.create_task(self._key_pressed())
+        await asyncio.wait({phrase, pressed}, return_when=asyncio.FIRST_COMPLETED)
+        self._phrase = None
+        if pressed.done():
+            # Клавіші важливіші: далі слухаємо, доки їх утримують.
+            await self.handle_press()
+            return
+        pressed.cancel()
+        audio = phrase.result()
+        if audio is None:
+            self._view.show(State.READY)
+            return
+        self._view.show(State.THINKING)
+        text = addressed(await asyncio.to_thread(self._stt.transcribe, audio))
+        if text is None:
+            # Модель фрази помилилася: до Jarvis не зверталися.
+            self._view.show(State.READY)
+        elif text:
+            await self._answer(text)
+        else:
+            self._view.show(State.READY, "Не розчув, спробуйте ще раз.")
+
+    async def _key_pressed(self) -> None:
+        while not await self._keys.get():
+            pass
+
+    async def _answer(self, text: str) -> None:
         self._view.show(State.THINKING, text)
         try:
             answer = await self._assistant.ask(text, "voice", confirm, spoken=True)
@@ -183,6 +234,25 @@ async def run_voice(assistant: Assistant, config, store: Store, view: View | Non
         how = f"Натисніть {shown}, говоріть, натисніть ще раз."
     else:
         how = f"Утримуйте {shown}, говоріть, відпустіть."
+    wake = None
+    if voice.wake:
+        try:
+            wake = await asyncio.to_thread(
+                WakeListener,
+                config.memory.path.parent / "wake",
+                voice.wake_sensitivity,
+                voice.max_seconds,
+                voice.microphone,
+                lambda: channel.paused,
+                lambda: loop.call_soon_threadsafe(channel.wake_heard),
+                lambda audio: loop.call_soon_threadsafe(channel.wake_phrase, audio),
+            )
+        except Exception:
+            # Наприклад, модель ще не завантажено, а інтернету немає. Клавіші працюють і так.
+            log.exception("«Hey Jarvis» недоступний")
+        else:
+            wake.start()
+            how += " Або скажіть «Hey Jarvis»."
     if preparing is not None and not preparing.done():
         how += " Прості команди працюють одразу, а до розмови я ще кілька хвилин готуюся."
     view.started(channel, how)
@@ -194,3 +264,5 @@ async def run_voice(assistant: Assistant, config, store: Store, view: View | Non
         if preparing is not None:
             preparing.cancel()
         listener.stop()
+        if wake is not None:
+            wake.stop()

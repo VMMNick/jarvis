@@ -409,6 +409,39 @@ tool = "weather"
 args = { day = "sunday", city = "Одеса" }
 
 [[case]]
+text = "Запам'ятай, що я п'ю каву без цукру"
+tool = "remember"
+args = { facts = "без цукру" }
+
+[[case]]
+text = "До речі, в мене алергія на горіхи"
+tool = "remember"
+args = { facts = "горіх" }
+
+[[case]]
+text = "Забудь усе, що ти про мене знаєш"
+tool = "forget"
+args = { query = "all" }
+
+[[case]]
+text = "Не забудь нагадати мені о 18:00 про дзвінок мамі"
+tool = "set_reminder"
+args = { at = "18:00" }
+
+[[case]]
+text = "Зроби виділене ввічливішим і без помилок"
+tool = "selected_text"
+args = { action = "rewrite", instruction = "ввічлив" }
+
+[[case]]
+text = "Перепиши виділений абзац так, щоб він звучав як офіційний лист"
+tool = "selected_text"
+args = { action = "rewrite", instruction = "офіційн" }
+
+[[case]]
+text = "Як англійською буде «дякую за допомогу»?"
+
+[[case]]
 text = "Що в мене сьогодні?"
 tool = "calendar"
 args = { day = "today" }

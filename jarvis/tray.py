@@ -169,7 +169,7 @@ class Tray:
             pystray.MenuItem(lambda _: self._title(), None, enabled=False),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(
-                "Не слухати клавіші", later(self._toggle_pause), checked=lambda _: self._paused
+                "Не слухати", later(self._toggle_pause), checked=lambda _: self._paused
             ),
             pystray.MenuItem("Нова розмова", later(self._new_conversation)),
             pystray.MenuItem("Віджет", pystray.Menu(*(mode_item(*item) for item in MODES.items()))),

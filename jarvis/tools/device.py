@@ -3,9 +3,10 @@
 import asyncio
 import os
 import re
-from typing import Literal
+from collections.abc import Mapping
+from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from jarvis import windows
 from jarvis.executor import Tool, ToolArgs, ToolError
@@ -13,6 +14,7 @@ from jarvis.tools.programs import SYSTEM_WINDOWS, Catalog, program_windows
 
 STEP = 20
 MAX_WINDOWS = 15
+CURRENT = "current"
 
 
 class WindowArgs(ToolArgs):
@@ -21,9 +23,18 @@ class WindowArgs(ToolArgs):
         "restore: звичайний розмір, left або right: на половину екрана ліворуч чи праворуч, "
         "list: які вікна відкриті"
     )
-    name: str | None = Field(
-        None, max_length=100, description="Назва програми. Без неї: поточне вікно"
+    # Обов'язкова: інакше на «Згорни хром» мала модель інколи пропускала назву
+    # і згорталося зовсім інше вікно.
+    name: str = Field(
+        max_length=100, description=f"Назва програми, про яку йдеться; {CURRENT}: поточне вікно"
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _current_by_default(cls, data: Any) -> Any:
+        if isinstance(data, Mapping) and data.get("name") in (None, "", "null"):
+            return {**data, "name": CURRENT}
+        return data
 
 
 _WINDOW_ANSWERS = {
@@ -51,7 +62,7 @@ def window_tool(catalog: Catalog) -> Tool:
     def work(args: WindowArgs) -> str:
         if args.action == "list":
             return opened_windows()
-        if args.name:
+        if args.name.lower() != CURRENT:
             title, found = program_windows(catalog, args.name)
             if not found:
                 raise ToolError(f"Відкритих вікон програми {title} немає.")
@@ -71,6 +82,7 @@ def window_tool(catalog: Catalog) -> Tool:
         "поставити збоку. Показує, які вікна відкриті.",
         args=WindowArgs,
         run=run,
+        direct=lambda args: args.action != "list",
     )
 
 

@@ -19,7 +19,9 @@ from jarvis.tools.files import allowed_folders, find_files_tool, open_file_tool,
 from jarvis.tools.mail import mail_tool
 from jarvis.tools.notes import add_note_tool, notes_tool, reminders_tool, set_reminder_tool
 from jarvis.tools.online import Fetcher, currency_tool, weather_tool, wikipedia_tool
+from jarvis.tools.profile import FORGET, REMEMBER, forget_tool, remember_tool
 from jarvis.tools.programs import Catalog, close_app_tool, open_app_tool
+from jarvis.tools.selection import selected_text_tool
 from jarvis.tools.system import system_info_tool
 from jarvis.tools.web import check_url_tool, open_website_tool, web_search_tool
 
@@ -30,6 +32,8 @@ def build_tools(config: Config, store: Store | None = None) -> list[Tool]:
     from jarvis.scenarios import scenario_tool
 
     tools = apply_policy(all_tools(config, store), config.tools)
+    if not config.memory.about_user:
+        tools = [tool for tool in tools if tool.name not in (REMEMBER, FORGET)]
     if config.scenarios:
         tools.append(scenario_tool(config.scenarios, tools))
     return tools
@@ -69,6 +73,8 @@ def all_tools(config: Config, store: Store | None = None) -> list[Tool]:
         reminders_tool(store),
         add_note_tool(store),
         notes_tool(store),
+        remember_tool(store),
+        forget_tool(store),
         calendar_tool(Calendars(config.web.timeout_seconds)),
         mail_tool(),
         weather_tool(config.weather, fetch),
@@ -76,4 +82,6 @@ def all_tools(config: Config, store: Store | None = None) -> list[Tool]:
         wikipedia_tool(fetch),
         calculate_tool(),
         check_url_tool(config.web),
+        # Остання: посередині списку вона збивала модель на сусідніх функціях.
+        selected_text_tool(config.llm),
     ]

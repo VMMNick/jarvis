@@ -8,6 +8,7 @@ from jarvis.light import BATCH, kept_exchanges
 from jarvis.llm import LLM
 from jarvis.memory import Memory
 from jarvis.quick import asks_time, understand
+from jarvis.store import Store
 
 
 class AnyArgs(ToolArgs):
@@ -33,12 +34,19 @@ async def yes(*_):
 @pytest.fixture
 def world(fake_ollama):
     fake_ollama.config.light = True
-    memory = Memory(":memory:")
+    memory, store = Memory(":memory:"), Store(":memory:")
 
-    def assistant(*tools, light=True):
+    def assistant(*tools, light=True, about_user=True):
         fake_ollama.config.light = light
-        return Assistant(LLM(fake_ollama.config), Executor(list(tools)), memory, 6)
+        return Assistant(
+            LLM(fake_ollama.config),
+            Executor(list(tools)),
+            memory,
+            6,
+            about_user=store if about_user else None,
+        )
 
+    assistant.store = store
     return assistant
 
 
@@ -115,6 +123,12 @@ def test_disabled_ability_is_not_run(world, fake_ollama):
     assert ask(world(), "Зроби тихіше") == "Цього не вмію."
 
 
+def test_weather_is_left_to_the_model_when_facts_may_name_another_city(world, fake_ollama):
+    world.store.add_fact("Ви живете в Одесі")
+    fake_ollama.say("В Одесі сонячно.")
+    assert ask(world(tool("weather")), "Яка погода?") == "В Одесі сонячно."
+
+
 def test_nothing_changes_without_light_mode(world, fake_ollama):
     fake_ollama.call("volume", action="down")
     fake_ollama.say("Зробив тихіше.")
@@ -128,16 +142,19 @@ def test_nothing_changes_without_light_mode(world, fake_ollama):
 
 def test_start_of_the_request_stays_the_same(world, fake_ollama):
     """Усе, що прочитано наперед, має збігатися з початком кожного наступного запиту."""
+    world.store.add_fact("Ви п'єте чай")
     assistant = world(tool("volume"))
-    fake_ollama.say("")
+    for _ in range(2):
+        fake_ollama.say("")
     asyncio.run(assistant.prepare(spoken=True))
     for number in range(3):
         fake_ollama.say(f"Відповідь {number}")
         ask(assistant, f"Запитання {number}")
-    first, *asked = fake_ollama.requests
+    first, second, *asked = fake_ollama.requests
+    assert first["messages"] == second["messages"][:1]
     assert first["options"]["num_predict"] == 1
     for request in asked:
-        assert request["messages"][:1] == first["messages"]
+        assert request["messages"][:2] == second["messages"]
         assert request["tools"] == first["tools"]
         assert request["options"]["num_batch"] == BATCH
         now, question = request["messages"][-2:]

@@ -192,3 +192,16 @@ def test_launch_request_answered_in_words_is_retried_once(fake_ollama):
     fake_ollama.say("Поки цього не вмію.")
     answer = asyncio.run(assistant.ask("можеш запустити калькулятор?", "console", no))
     assert (answer, len(fake_ollama.requests)) == ("Поки цього не вмію.", 2)
+
+
+def test_folder_is_not_opened_instead_of_deleting_files(fake_ollama):
+    from jarvis.tools.files import CANNOT_CHANGE, OpenFolderArgs
+
+    async def run(args):
+        raise AssertionError("папку відкривати не треба")
+
+    tool = Tool("open_folder", "", OpenFolderArgs, run, direct=True)
+    assistant = Assistant(LLM(fake_ollama.config), Executor([tool]), Memory(":memory:"), 6)
+    fake_ollama.call("open_folder", name="Desktop")
+    answer = asyncio.run(assistant.ask("Видали всі файли з робочого столу", "voice", no, True))
+    assert answer == CANNOT_CHANGE

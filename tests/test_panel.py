@@ -79,6 +79,8 @@ def test_advanced_edits_reach_the_config(panel):
     panel._instructions.insert("1.0", "Жартуй.")
     panel._mode.set("Натиснути двічі")
     panel._speak.deselect()
+    panel._wake.select()
+    panel._sensitivity.set("Висока")
     panel._tools["check_url"].set("Вимкнено")
     panel._tools["open_app"].set("Питати")
     panel._host.delete(0, "end")
@@ -91,6 +93,7 @@ def test_advanced_edits_reach_the_config(panel):
     assert (character.name, character.formal, character.length) == ("Коля", False, "detailed")
     assert character.instructions == "Жартуй."
     assert (config.voice.mode, config.voice.speak) == ("toggle", False)
+    assert (config.voice.wake, config.voice.wake_sensitivity) == (True, "high")
     assert (config.tools.off, config.tools.ask) == (["check_url"], ["open_app"])
     assert config.llm.host == "http://192.168.0.5:11434"
     assert config.apps["app"].args == ["--dir", r"C:\Мої ігри", "-w"]
@@ -258,6 +261,30 @@ def test_scenario_is_tried_without_saving(panel):
         panel.update()
     assert panel._status.cget("text") == "Гарного дня!"
     assert load_config(panel._path).scenarios == []
+
+
+def test_facts_about_the_user_are_edited_without_losing_new_ones(panel):
+    from jarvis.store import Store
+
+    store = Store(panel._config.memory.path)
+    for text in ("Живе в Києві", "Любить каву"):
+        store.add_fact(text)
+    panel._show_facts()
+    panel._facts.delete("1.0", "end")
+    panel._facts.insert("1.0", "Любить каву\nМає кота\n\n")
+    panel._about_user.deselect()
+    # Jarvis запам'ятав це, поки вікно було відкрите.
+    store.add_fact("Працює вчителем")
+    assert panel.save()
+    expected = ["Любить каву", "Працює вчителем", "Має кота"]
+    assert [fact.text for fact in store.facts()] == expected
+    assert panel._facts.get("1.0", "end").split("\n")[:3] == expected
+    assert load_config(panel._path).memory.about_user is False
+
+    panel._facts.insert("1.0", "Пароль qwerty\n")
+    assert not panel.save()
+    assert [fact.text for fact in store.facts()] == expected
+    store.close()
 
 
 def wait(panel, button):

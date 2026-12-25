@@ -51,6 +51,8 @@ class MemoryConfig(_Section):
     history_exchanges: int = Field(6, ge=0)
     # Старші записи видаляються під час запуску; 0 означає зберігати завжди.
     keep_days: int = Field(0, ge=0)
+    # Запам'ятовувати факти про користувача й зважати на них у кожній розмові.
+    about_user: bool = True
 
 
 class WebConfig(_Section):
@@ -79,6 +81,10 @@ class VoiceConfig(_Section):
     # Назви пристроїв; порожній рядок означає типовий пристрій Windows.
     microphone: str = ""
     speakers: str = ""
+    # Відгукуватися на «Hey Jarvis» без клавіш. Мікрофон тоді ввімкнений постійно.
+    wake: bool = False
+    # high чує краще, але частіше спрацьовує випадково.
+    wake_sensitivity: Literal["low", "normal", "high"] = "normal"
 
 
 class WidgetConfig(_Section):

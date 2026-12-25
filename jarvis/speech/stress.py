@@ -42,6 +42,13 @@ class Stress:
         text = re.sub("[’ʼ`]", "'", text)
         return _WORD.sub(lambda match: self._mark(match[0]), text)
 
+    def knows(self, word: str) -> bool:
+        """Чи є таке українське слово. Словник містить і частину русизмів."""
+        word = re.sub("[’ʼ`]", "'", word)
+        if self._positions(word) is not None:
+            return True
+        return "-" in word and all(map(self.knows, word.split("-")))
+
     def _mark(self, word: str) -> str:
         if ACUTE in word:
             return word

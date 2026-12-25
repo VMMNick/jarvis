@@ -103,7 +103,7 @@ def _line(item: Reminder, now: datetime) -> str:
     return f"{item.id}. {when(item.due, now)}{repeat}: {item.text}"
 
 
-def _choose(items: list, query: str | None, missing: str) -> list:
+def choose(items: list, query: str | None, missing: str) -> list:
     """Записи за номером або словом; без уточнення підходить лише єдиний."""
     if not items:
         raise ToolError(missing)
@@ -129,7 +129,7 @@ def reminders_tool(store: Store) -> Tool:
         if args.action == "list":
             now = datetime.now()
             return "\n".join(_line(item, now) for item in items) or "Нагадувань немає."
-        chosen = _choose(items, args.query, "Нагадувань немає.")
+        chosen = choose(items, args.query, "Нагадувань немає.")
         for item in chosen:
             store.delete_reminder(item.id)
         return "Скасовано: " + "; ".join(item.text for item in chosen) + "."
@@ -176,7 +176,7 @@ def notes_tool(store: Store) -> Tool:
         if args.action == "list":
             lines = [f"{item.id}. {item.text} ({item.created:%d.%m})" for item in items[-30:]]
             return "\n".join(lines) or "Нотаток немає."
-        chosen = _choose(items, args.query, "Нотаток немає.")
+        chosen = choose(items, args.query, "Нотаток немає.")
         for item in chosen:
             store.delete_note(item.id)
         return "Видалено: " + "; ".join(item.text for item in chosen) + "."
@@ -184,7 +184,7 @@ def notes_tool(store: Store) -> Tool:
     def question(args: NotesArgs) -> str:
         if args.action == "list":
             return "Показати нотатки?"
-        chosen = _choose(store.notes(), args.query, "Нотаток немає.")
+        chosen = choose(store.notes(), args.query, "Нотаток немає.")
         return "Видалити нотатки?\n\n" + "\n".join(item.text for item in chosen[:10])
 
     return Tool(

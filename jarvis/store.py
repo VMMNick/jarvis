@@ -1,4 +1,4 @@
-"""Нотатки й нагадування в тій самій базі SQLite, що й історія розмов."""
+"""Нотатки, нагадування й факти про користувача в тій самій базі SQLite, що й історія розмов."""
 
 import sqlite3
 from dataclasses import dataclass
@@ -17,6 +17,11 @@ CREATE TABLE IF NOT EXISTS reminders (
     text TEXT NOT NULL,
     repeat TEXT
 );
+CREATE TABLE IF NOT EXISTS facts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    text TEXT NOT NULL
+);
 """
 
 
@@ -33,6 +38,12 @@ class Reminder:
     due: datetime
     text: str
     repeat: str | None = None
+
+
+@dataclass(frozen=True)
+class Fact:
+    id: int
+    text: str
 
 
 def next_due(due: datetime, repeat: str, now: datetime) -> datetime:
@@ -78,6 +89,21 @@ class Store:
     def delete_note(self, id: int) -> None:
         with self._db:
             self._db.execute("DELETE FROM notes WHERE id = ?", (id,))
+
+    def add_fact(self, text: str) -> int:
+        with self._db:
+            now = datetime.now().isoformat(timespec="seconds")
+            return self._db.execute(
+                "INSERT INTO facts (created_at, text) VALUES (?, ?)", (now, text)
+            ).lastrowid
+
+    def facts(self) -> list[Fact]:
+        rows = self._db.execute("SELECT id, text FROM facts ORDER BY id").fetchall()
+        return [Fact(*row) for row in rows]
+
+    def delete_fact(self, id: int) -> None:
+        with self._db:
+            self._db.execute("DELETE FROM facts WHERE id = ?", (id,))
 
     def add_reminder(self, due: datetime, text: str, repeat: str | None = None) -> int:
         with self._db:

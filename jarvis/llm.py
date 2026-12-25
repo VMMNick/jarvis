@@ -47,21 +47,32 @@ class LLM:
     async def chat(self, messages: list[dict], tools: list[dict[str, Any]]) -> ollama.Message:
         # -1 в Ollama означає без обмеження.
         limit = self.config.max_tokens or -1
-        return (await self._request(messages, tools, limit)).message
+        return (await self._request(messages, tools, self.config.think, limit)).message
 
     async def read(self, messages: list[dict], tools: list[dict[str, Any]]) -> None:
         """Модель читає початок розмови наперед, щоб відповідь на нього не чекала."""
-        await self._request(messages, tools, 1)
+        await self._request(messages, tools, self.config.think, 1)
+
+    async def write(self, messages: list[dict], max_tokens: int) -> str:
+        """Текст без функцій, роздумів і вигадок. Обірваний на півслові текст є помилкою."""
+        response = await self._request(messages, [], False, max_tokens, temperature=0)
+        if response.done_reason == "length":
+            raise LLMError("Модель не змогла дописати текст до кінця.")
+        return (response.message.content or "").strip()
 
     async def _request(
         self,
         messages: list[dict],
         tools: list[dict[str, Any]],
+        think: bool,
         max_tokens: int,
+        temperature: float | None = None,
     ) -> ollama.ChatResponse:
+        if temperature is None:
+            temperature = self.config.temperature
         options = {
             "num_ctx": self.config.context,
-            "temperature": self.config.temperature,
+            "temperature": temperature,
             "num_predict": max_tokens,
         }
         if self.config.light:
@@ -73,7 +84,7 @@ class LLM:
                 model=self.config.model,
                 messages=messages,
                 tools=tools,
-                think=self.config.think,
+                think=think,
                 stream=False,
                 options=options,
                 keep_alive=f"{self.config.keep_alive_minutes}m",

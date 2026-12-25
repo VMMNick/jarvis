@@ -228,8 +228,17 @@ def type_text(text: str) -> None:
     for index in range(0, len(data), 2):
         unit = int.from_bytes(data[index : index + 2], "little")
         for flags in (0x0004, 0x0004 | _KEY_UP):
-            events.append(_Input(type=1, key=_Keyboard(scan=unit, flags=flags)))
-    batch = (_Input * len(events))(*events)
+            events.append(_Keyboard(scan=unit, flags=flags))
+    _send(events)
+
+
+def send_keys(keys: list[tuple[int, int]]) -> None:
+    """Клавіші одним пакетом: (код, прапорці), тож інше введення не потрапить між ними."""
+    _send([_Keyboard(code=code, flags=flags) for code, flags in keys])
+
+
+def _send(events: list[_Keyboard]) -> None:
+    batch = (_Input * len(events))(*(_Input(type=1, key=event) for event in events))
     ctypes.windll.user32.SendInput(len(events), batch, ctypes.sizeof(_Input))
 
 

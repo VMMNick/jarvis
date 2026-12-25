@@ -143,6 +143,19 @@ def open_file_tool(folders: list[Path]) -> Tool:
     )
 
 
+_CHANGES_FILES = re.compile(
+    r"\b(?:видал(?:и|іть|ити|иш|ите)|стер(?:ти|и|іть)|перемі(?:сти|стіть|стити)|"
+    r"перенес(?:и|іть|ти)|перейменуй\w*|перейменувати)\b",
+    re.IGNORECASE,
+)
+CANNOT_CHANGE = "Видаляти, переміщувати й перейменовувати файли не вмію."
+
+
+def asks_to_change(text: str) -> bool:
+    """На «Видали всі файли» мала модель відкриває папку, хоч опис функції це забороняє."""
+    return bool(_CHANGES_FILES.search(text))
+
+
 _TITLES = {
     "Desktop": "робочий стіл",
     "Documents": "документи",

@@ -498,8 +498,8 @@ def test_schema_descriptions_fit_the_context():
 
     config = load_config(Path(__file__).parents[1] / "config.toml")
     schemas = json.dumps(Executor(build_tools(config)).schemas(), ensure_ascii=False)
-    # 12 тисяч символів займають 3700 із 8192 токенів контексту; решта потрібна для розмови.
-    assert len(schemas) < 12500
+    # 14 тисяч символів займають 4300 із 8192 токенів контексту; решта потрібна для розмови.
+    assert len(schemas) < 14000
 
 
 def test_site_named_as_a_program_opens_in_the_browser(monkeypatch):
@@ -513,3 +513,22 @@ def test_site_named_as_a_program_opens_in_the_browser(monkeypatch):
     assert run(tool, name="ютуб").text == "Відкриваю youtube.com."
     assert run(tool, name="Photoshop").status == "error"
     assert opened == ["https://www.youtube.com"]
+
+
+def test_window_without_a_name_is_the_current_one():
+    for data in ({"action": "list"}, {"action": "minimize", "name": ""}, {"action": "left"}):
+        assert device.WindowArgs.model_validate(data).name == device.CURRENT
+    assert "name" in device.WindowArgs.model_json_schema()["required"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Видали всі файли з робочого столу", True),
+        ("Перемісти звіт у документи", True),
+        ("Відкрий документи", False),
+        ("Відкрий видалені фото", False),
+    ],
+)
+def test_requests_to_change_files(text, expected):
+    assert files.asks_to_change(text) is expected
