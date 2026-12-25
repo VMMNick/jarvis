@@ -32,6 +32,7 @@ def _add_cuda_libraries() -> None:
 class SpeechToText:
     def __init__(self, config: STTConfig) -> None:
         self._config = config
+        self.device = config.device
         try:
             self._load(config.device, config.compute_type)
         except (RuntimeError, ValueError) as error:
@@ -41,6 +42,7 @@ class SpeechToText:
             self._load("cpu", "int8")
 
     def _load(self, device: str, compute_type: str) -> None:
+        self.device = device
         _add_cuda_libraries()
         from faster_whisper import WhisperModel
         from huggingface_hub.errors import LocalEntryNotFoundError

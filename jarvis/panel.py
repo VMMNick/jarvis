@@ -23,7 +23,11 @@ VOICES = {
     "Микита": "uk_UA-mykyta-high",
     "Лада (найшвидший)": "uk_UA-lada-medium",
 }
-SPEECH_MODELS = {"Швидша (turbo)": "turbo", "Точніша (large-v2)": "large-v2"}
+SPEECH_MODELS = {
+    "Швидша (turbo)": "turbo",
+    "Точніша (large-v2)": "large-v2",
+    "Для процесора (small)": "small",
+}
 DEVICES = {"Відеокарта NVIDIA": "cuda", "Процесор": "cpu"}
 SAMPLE = "Привіт! Я Джарвіс. Так звучатиме мій голос."
 

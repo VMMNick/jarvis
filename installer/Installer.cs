@@ -1,0 +1,329 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Threading;
+using Microsoft.Win32;
+
+namespace JarvisSetup
+{
+    /// <summary>Помилка, текст якої можна показати користувачеві.</summary>
+    public class SetupException : Exception
+    {
+        public SetupException(string message) : base(message) { }
+    }
+
+    public class Installer
+    {
+        const string UvUrl = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-pc-windows-msvc.zip";
+        const string UvSha256 = "4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f";
+        // Точна версія, щоб на кожному ПК було те саме, що перевірено.
+        const string PythonVersion = "3.14";
+        const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis";
+        const string SetupName = "JarvisSetup.exe";
+
+        readonly string folder;
+        readonly Plan plan;
+        readonly bool shortcuts;
+        readonly Action<string, double> report;
+        string step = "";
+
+        /// <param name="report">Назва кроку й частка від 0 до 1 або -1, якщо вона невідома.</param>
+        public Installer(string folder, Plan plan, bool shortcuts, Action<string, double> report)
+        {
+            this.folder = Path.GetFullPath(folder);
+            this.plan = plan;
+            this.shortcuts = shortcuts;
+            this.report = report;
+        }
+
+        public static string DefaultFolder
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Jarvis"); }
+        }
+
+        string Python { get { return Path.Combine(folder, ".venv", "Scripts", "python.exe"); } }
+        string Config { get { return Path.Combine(folder, "config.toml"); } }
+
+        /// <summary>Повторний запуск безпечний: налаштування й розмови лишаються, готове не завантажується вдруге.</summary>
+        public string Install()
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            Step("Копіюю Jarvis");
+            RequireClosed(folder);
+            var firstTime = !File.Exists(Config);
+            Unpack();
+
+            Step("Встановлюю Python і бібліотеки");
+            InstallPython();
+            // Налаштування, які користувач уже змінив, не чіпаємо.
+            if (firstTime)
+                RunPython("-m jarvis.adapt --config \"" + Config + "\" --model " + plan.Model +
+                          " --stt-model " + plan.SpeechModel + " --device " + plan.SpeechDevice);
+
+            if (plan.InstallOllama)
+            {
+                Step("Завантажую Ollama");
+                var setup = Path.Combine(Path.GetTempPath(), "OllamaSetup-" + OllamaTool.Tested + ".exe");
+                Download(OllamaTool.Url, OllamaTool.Sha256, setup);
+                Step("Встановлюю Ollama");
+                string output;
+                var code = Shell.Run(setup, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART", null, Log.Write, out output);
+                if (code != 0) throw new SetupException("Інсталятор Ollama завершився з помилкою " + code + ".");
+                File.Delete(setup);
+            }
+            Step("Запускаю Ollama");
+            OllamaTool.EnsureRunning();
+            Step("Завантажую мовну модель " + plan.Model);
+            OllamaTool.Pull(plan.Model, share => report(step, share));
+
+            if (shortcuts)
+            {
+                Step("Створюю ярлики");
+                Register();
+            }
+            Step("Завантажую розпізнавання й голос, перевіряю швидкість");
+            return RunPython("-m jarvis.check --voice --config \"" + Config + "\"");
+        }
+
+        void Step(string name)
+        {
+            step = name;
+            Log.Write("== " + name);
+            report(name, -1);
+        }
+
+        void Unpack()
+        {
+            Directory.CreateDirectory(folder);
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
+            using (var archive = new ZipArchive(stream))
+                foreach (var entry in archive.Entries)
+                {
+                    var target = Path.Combine(folder, entry.FullName.Replace('/', '\\'));
+                    if (target == Config && File.Exists(target)) continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    entry.ExtractToFile(target, true);
+                }
+        }
+
+        void InstallPython()
+        {
+            var tools = Path.Combine(folder, "tools");
+            var uv = Path.Combine(tools, "uv.exe");
+            if (!File.Exists(uv))
+            {
+                Directory.CreateDirectory(tools);
+                var zip = Path.Combine(tools, "uv.zip");
+                Download(UvUrl, UvSha256, zip);
+                using (var archive = ZipFile.OpenRead(zip)) archive.GetEntry("uv.exe").ExtractToFile(uv, true);
+                File.Delete(zip);
+            }
+            report(step, -1);
+            var cache = Path.Combine(folder, "tools", "cache");
+            // Python лежить у папці Jarvis і не зачіпає іншого Python на ПК.
+            var environment = new Dictionary<string, string>
+            {
+                { "UV_PYTHON_INSTALL_DIR", Path.Combine(folder, "python") },
+                { "UV_PYTHON_INSTALL_BIN", "0" },
+                { "UV_PYTHON_INSTALL_REGISTRY", "0" },
+                { "UV_CACHE_DIR", cache },
+                { "UV_NO_CONFIG", "1" },
+                { "UV_NO_PROGRESS", "1" },
+            };
+            var venv = Path.Combine(folder, ".venv");
+            if (!File.Exists(Python))
+                Require(uv, "venv --clear --managed-python --python " + PythonVersion + " \"" + venv + "\"", environment);
+            Require(uv, "pip install --python \"" + Python + "\" -c \"" + Path.Combine(folder, "installer", "constraints.txt") +
+                "\" -e \"" + folder + "[" + (plan.SpeechDevice == "cuda" ? "speech,cuda" : "speech") + "]\"", environment);
+            if (Directory.Exists(cache)) DeleteTree(new DirectoryInfo(cache));
+        }
+
+        string RunPython(string arguments)
+        {
+            return Require(Python, arguments, new Dictionary<string, string>
+            {
+                { "PYTHONUTF8", "1" },
+                { "PYTHONWARNINGS", "ignore" },
+                { "HF_HUB_DISABLE_PROGRESS_BARS", "1" },
+                { "HF_HUB_VERBOSITY", "error" },
+            });
+        }
+
+        string Require(string file, string arguments, IDictionary<string, string> environment)
+        {
+            string output;
+            Log.Write(file + " " + arguments);
+            var code = Shell.Run(file, arguments, environment, Log.Write, out output);
+            if (code == 0) return output;
+            var last = output.Trim().Split('\n').LastOrDefault() ?? "";
+            throw new SetupException("Крок «" + step + "» не вдався: " + last.Trim());
+        }
+
+        void Download(string url, string sha256, string target)
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    Fetch(url, target);
+                    break;
+                }
+                catch (Exception error)
+                {
+                    if (!(error is WebException || error is IOException)) throw;
+                    Log.Write("Спроба " + attempt + ": " + error.Message);
+                    if (attempt == 5) throw new SetupException("Не вдалося завантажити " + url + ": " + error.Message);
+                    Thread.Sleep(3000);
+                }
+            }
+            using (var hash = SHA256.Create())
+            using (var stream = File.OpenRead(target))
+                if (BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", "").ToLowerInvariant() == sha256) return;
+            File.Delete(target);
+            throw new SetupException("Завантажений файл пошкоджено: " + url + ". Запустіть інсталятор ще раз.");
+        }
+
+        /// <summary>Продовжує з того місця, де завантаження обірвалося.</summary>
+        void Fetch(string url, string target)
+        {
+            var done = File.Exists(target) ? new FileInfo(target).Length : 0;
+            var request = (HttpWebRequest)WebRequest.Create(url);
+            request.UserAgent = "JarvisSetup";
+            request.ReadWriteTimeout = 60 * 1000;
+            if (done > 0) request.AddRange(done);
+            HttpWebResponse response;
+            try { response = (HttpWebResponse)request.GetResponse(); }
+            catch (WebException error)
+            {
+                // 416: файл уже завантажено повністю.
+                var answer = error.Response as HttpWebResponse;
+                if (answer != null && answer.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable) return;
+                throw;
+            }
+            using (response)
+            using (var source = response.GetResponseStream())
+            {
+                if (response.StatusCode != HttpStatusCode.PartialContent) done = 0;
+                var total = done + response.ContentLength;
+                using (var file = new FileStream(target, done > 0 ? FileMode.Append : FileMode.Create))
+                {
+                    var buffer = new byte[1 << 20];
+                    int read;
+                    while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        file.Write(buffer, 0, read);
+                        done += read;
+                        report(step, (double)done / total);
+                    }
+                }
+                if (done != total) throw new IOException("з'єднання обірвалося");
+            }
+        }
+
+        void Register()
+        {
+            var setup = Path.Combine(folder, SetupName);
+            var current = Assembly.GetExecutingAssembly().Location;
+            if (!string.Equals(current, setup, StringComparison.OrdinalIgnoreCase)) File.Copy(current, setup, true);
+
+            Directory.CreateDirectory(MenuFolder);
+            var run = "-m jarvis --config \"" + Config + "\" ";
+            var pythonw = Path.Combine(folder, ".venv", "Scripts", "pythonw.exe");
+            Shortcut(Path.Combine(MenuFolder, "Jarvis, голос.lnk"), Python, run + "--voice --pause");
+            Shortcut(Path.Combine(MenuFolder, "Jarvis, текст.lnk"), Python, run + "--pause");
+            Shortcut(Path.Combine(MenuFolder, "Налаштування Jarvis.lnk"), pythonw, run + "--settings");
+            Shortcut(DesktopShortcut, Python, run + "--voice --pause");
+
+            using (var key = Registry.CurrentUser.CreateSubKey(UninstallKey))
+            {
+                key.SetValue("DisplayName", "Jarvis");
+                key.SetValue("DisplayVersion", Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
+                key.SetValue("DisplayIcon", setup);
+                key.SetValue("InstallLocation", folder);
+                key.SetValue("UninstallString", "\"" + setup + "\" /uninstall");
+                key.SetValue("NoModify", 1);
+                key.SetValue("NoRepair", 1);
+            }
+        }
+
+        static string MenuFolder
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Jarvis"); }
+        }
+
+        static string DesktopShortcut
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Jarvis.lnk"); }
+        }
+
+        void Shortcut(string path, string target, string arguments)
+        {
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+            dynamic link = shell.CreateShortcut(path);
+            link.TargetPath = target;
+            link.Arguments = arguments;
+            link.WorkingDirectory = folder;
+            link.IconLocation = Path.Combine(folder, SetupName);
+            link.Save();
+        }
+
+        /// <summary>Directory.Delete у .NET Framework не вміє видаляти посилання на папки, які створює uv.</summary>
+        static void DeleteTree(DirectoryInfo directory)
+        {
+            // У посилання не заходимо: видаляється воно саме, а не папка, на яку воно вказує.
+            if ((directory.Attributes & FileAttributes.ReparsePoint) == 0)
+            {
+                foreach (var file in directory.GetFiles())
+                {
+                    file.Attributes = FileAttributes.Normal;
+                    file.Delete();
+                }
+                foreach (var child in directory.GetDirectories()) DeleteTree(child);
+            }
+            directory.Delete();
+        }
+
+        static void RequireClosed(string folder)
+        {
+            var prefix = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
+            foreach (var process in Process.GetProcesses())
+                using (process)
+                {
+                    string file;
+                    try { file = process.MainModule.FileName; }
+                    catch (Exception) { continue; } // системні процеси
+                    if (file.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && process.Id != Process.GetCurrentProcess().Id)
+                        throw new SetupException("Jarvis зараз працює. Закрийте його вікна й спробуйте ще раз.");
+                }
+        }
+
+        public static string InstalledFolder()
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(UninstallKey))
+                return key == null ? null : key.GetValue("InstallLocation") as string;
+        }
+
+        /// <summary>Видаляє лише те, що створив інсталятор; чужі файли в папці лишаються.</summary>
+        public static void Uninstall(string folder)
+        {
+            RequireClosed(folder);
+            foreach (var name in new[] { ".venv", "python", "tools", "data", "jarvis", "installer", "jarvis.egg-info" })
+            {
+                var path = Path.Combine(folder, name);
+                if (Directory.Exists(path)) DeleteTree(new DirectoryInfo(path));
+            }
+            foreach (var name in new[] { "config.toml", "pyproject.toml", "README.md", "settings.cmd", SetupName })
+                File.Delete(Path.Combine(folder, name));
+            if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
+            if (Directory.Exists(MenuFolder)) Directory.Delete(MenuFolder, true);
+            File.Delete(DesktopShortcut);
+            Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
+        }
+    }
+}

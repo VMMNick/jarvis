@@ -35,6 +35,13 @@ class LLM:
                 f"Виконайте: ollama pull {self.config.model}"
             )
 
+    async def gpu_share(self) -> float | None:
+        """Яка частина завантаженої моделі лежить у відеопам'яті: від 0 до 1."""
+        for model in (await self._client.ps()).models:
+            if model.model == self.config.model and model.size:
+                return (model.size_vram or 0) / model.size
+        return None
+
     async def chat(self, messages: list[dict], tools: list[dict[str, Any]]) -> ollama.Message:
         try:
             # Без потокової передачі: у ній розбір викликів функцій Qwen менш надійний

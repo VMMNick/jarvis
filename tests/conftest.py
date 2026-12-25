@@ -25,7 +25,7 @@ class FakeOllama:
                 self.wfile.write(data)
 
             def do_GET(self):
-                self._send(200, {"models": [{"model": "test:4b"}]})
+                self._send(200, {"models": [{"model": "test:4b", "size": 100, "size_vram": 100}]})
 
             def do_POST(self):
                 length = int(self.headers["Content-Length"])
