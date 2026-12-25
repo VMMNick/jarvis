@@ -40,6 +40,7 @@ class STTConfig(_Section):
     language: str = "uk"
     device: Literal["cuda", "cpu"] = "cuda"
     compute_type: str = "int8_float32"
+    prompt: str = ""
 
 
 class TTSConfig(_Section):

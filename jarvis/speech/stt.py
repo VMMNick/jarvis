@@ -11,6 +11,9 @@ from jarvis.config import STTConfig
 
 SAMPLE_RATE = 16_000
 
+# Без тиші на краях Whisper інколи губить перший і останній звук короткої команди.
+_PAUSE = np.zeros(SAMPLE_RATE // 2, dtype=np.float32)
+
 log = logging.getLogger(__name__)
 
 
@@ -27,9 +30,8 @@ def _add_cuda_libraries() -> None:
 
 
 class SpeechToText:
-    def __init__(self, config: STTConfig, hotwords: str = "") -> None:
+    def __init__(self, config: STTConfig) -> None:
         self._config = config
-        self._hotwords = hotwords or None
         try:
             self._load(config.device, config.compute_type)
         except (RuntimeError, ValueError) as error:
@@ -56,7 +58,7 @@ class SpeechToText:
 
     def transcribe(self, audio: np.ndarray) -> str:
         """Перетворює моно float32 16 кГц на текст. Порожній рядок, якщо мовлення немає."""
-        return self._run(audio, vad=True)
+        return self._run(np.concatenate([_PAUSE, audio, _PAUSE]), vad=True)
 
     def _run(self, audio: np.ndarray, vad: bool) -> str:
         segments, _ = self._model.transcribe(
@@ -64,6 +66,6 @@ class SpeechToText:
             language=self._config.language,
             vad_filter=vad,
             condition_on_previous_text=False,
-            hotwords=self._hotwords,
+            initial_prompt=self._config.prompt or None,
         )
         return " ".join(segment.text.strip() for segment in segments).strip()
