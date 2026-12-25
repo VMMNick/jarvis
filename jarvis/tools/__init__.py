@@ -6,6 +6,7 @@ from jarvis.config import Config, ToolsConfig
 from jarvis.executor import Tool
 from jarvis.store import Store
 from jarvis.tools.calculator import calculate_tool
+from jarvis.tools.calendar import Calendars, calendar_tool
 from jarvis.tools.computer import computer_tool, media_tool, volume_tool
 from jarvis.tools.device import (
     brightness_tool,
@@ -15,6 +16,7 @@ from jarvis.tools.device import (
     wireless_tool,
 )
 from jarvis.tools.files import allowed_folders, find_files_tool, open_file_tool, open_folder_tool
+from jarvis.tools.mail import mail_tool
 from jarvis.tools.notes import add_note_tool, notes_tool, reminders_tool, set_reminder_tool
 from jarvis.tools.online import Fetcher, currency_tool, weather_tool, wikipedia_tool
 from jarvis.tools.programs import Catalog, close_app_tool, open_app_tool
@@ -67,6 +69,8 @@ def all_tools(config: Config, store: Store | None = None) -> list[Tool]:
         reminders_tool(store),
         add_note_tool(store),
         notes_tool(store),
+        calendar_tool(Calendars(config.web.timeout_seconds)),
+        mail_tool(),
         weather_tool(config.weather, fetch),
         currency_tool(fetch),
         wikipedia_tool(fetch),

@@ -10,9 +10,13 @@ from jarvis.llm import LLM
 from jarvis.memory import Memory
 from jarvis.scenarios import NAME as SCENARIO
 from jarvis.scenarios import asks_to_stop, cannot_stop, find, find_stopped
+from jarvis.tools.calendar import NAME as CALENDAR
+from jarvis.tools.calendar import understand as asked_plans
 
 MAX_STEPS = 5
 NOT_CONFIRMED = "Без вашого підтвердження нічого не роблю."
+# Замість особистого: так його не бачать ні модель, ні журнал.
+PRIVATE = "Користувач уже отримав відповідь. Її зміст особистий, тому тут його немає."
 
 _WEEKDAYS = ("понеділок", "вівторок", "середа", "четвер", "п'ятниця", "субота", "неділя")
 
@@ -104,7 +108,7 @@ class Assistant:
 
     async def ask(self, text: str, channel: str, confirm: Confirm, spoken: bool = False) -> str:
         if scenario := find(text, self._scenarios):
-            return await self._run_scenario(text, scenario, channel, confirm)
+            return await self._run(text, SCENARIO, {"name": scenario}, channel, confirm)
         if scenario := find_stopped(text, self._scenarios):
             answer = cannot_stop(scenario)
             messages = [("user", text), ("assistant", answer)]
@@ -112,6 +116,9 @@ class Assistant:
                 channel, [{"role": role, "content": content} for role, content in messages]
             )
             return answer
+        if self._executor.has(CALENDAR) and (plans := asked_plans(text)):
+            arguments = {"day": plans.day}
+            return await self._run(text, CALENDAR, arguments, channel, confirm)
         context = [
             {"role": "system", "content": system_prompt(spoken=spoken) + self._character},
             *self._memory.history(channel, self._history_exchanges, self._context_start),
@@ -119,6 +126,7 @@ class Assistant:
         exchange: list[dict] = [{"role": "user", "content": text}]
         answer = "Не вдалося завершити запит: модель викликала забагато функцій поспіль."
         reminder: list[dict] = []
+        private: list[str] = []
         for _ in range(MAX_STEPS):
             reply = await self._llm.chat(context + exchange + reminder, self._executor.schemas())
             if not reply.tool_calls:
@@ -144,6 +152,9 @@ class Assistant:
                     result = ToolResult("rejected", "Вимкнути сценарій не можна.")
                 else:
                     result = await self._executor.execute(name, arguments, confirm)
+                if self._executor.is_private(name) and result.status in ("ok", "error"):
+                    private.append(result.text)
+                    result = ToolResult(result.status, PRIVATE)
                 results.append((name, result))
                 self._memory.log_tool(channel, name, arguments, result.status, result.text)
                 exchange.append(
@@ -157,26 +168,36 @@ class Assistant:
             if results and all(result.status == "declined" for _, result in results):
                 answer = NOT_CONFIRMED
                 break
+            if private and all(result.status != "rejected" for _, result in results):
+                # Модель, яка не бачить особистого, сказала б, що там нічого немає.
+                answer = " ".join(r.text for _, r in results if r.text != PRIVATE)
+                break
             if spoken and all(r.status == "ok" and self._executor.is_direct(n) for n, r in results):
                 answer = " ".join(result.text for _, result in results)
                 break
-        exchange.append({"role": "assistant", "content": answer})
+        if answer:
+            exchange.append({"role": "assistant", "content": answer})
         self._memory.add_exchange(channel, exchange)
-        return answer
+        return "\n".join([*private, answer]).strip()
 
-    async def _run_scenario(self, text: str, name: str, channel: str, confirm: Confirm) -> str:
-        """Без моделі: відповідь одразу, а вибір сценарію не залежить від її настрою."""
-        arguments = {"name": name}
-        result = await self._executor.execute(SCENARIO, arguments, confirm)
-        self._memory.log_tool(channel, SCENARIO, arguments, result.status, result.text)
+    async def _run(
+        self, text: str, name: str, arguments: dict, channel: str, confirm: Confirm
+    ) -> str:
+        """Без моделі: відповідь одразу, а вибір функції не залежить від її настрою."""
+        result = await self._executor.execute(name, arguments, confirm)
         answer = NOT_CONFIRMED if result.status == "declined" else result.text
-        call = {"function": {"name": SCENARIO, "arguments": arguments}}
+        private = self._executor.is_private(name) and result.status in ("ok", "error")
+        if private:
+            result = ToolResult(result.status, PRIVATE)
+        self._memory.log_tool(channel, name, arguments, result.status, result.text)
+        call = {"function": {"name": name, "arguments": arguments}}
         content = f"[{result.status}] {result.text}"
         exchange = [
             {"role": "user", "content": text},
             {"role": "assistant", "tool_calls": [call]},
-            {"role": "tool", "tool_name": SCENARIO, "content": content},
-            {"role": "assistant", "content": answer},
+            {"role": "tool", "tool_name": name, "content": content},
         ]
+        if not private:
+            exchange.append({"role": "assistant", "content": answer})
         self._memory.add_exchange(channel, exchange)
         return answer

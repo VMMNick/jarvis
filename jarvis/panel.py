@@ -9,7 +9,9 @@ import shutil
 import subprocess
 import threading
 import tomllib
+import webbrowser
 from collections.abc import Callable, Mapping
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox
@@ -18,9 +20,9 @@ from typing import Any
 import customtkinter as ctk
 from pydantic import ValidationError
 
-from jarvis import autostart, launcher, windows
+from jarvis import autostart, launcher, vault, windows
 from jarvis.config import Config, LLMConfig, ScenarioConfig, StepConfig, TTSConfig, load_config
-from jarvis.executor import Executor, Tool, ToolArgs
+from jarvis.executor import Executor, Tool, ToolArgs, ToolError
 from jarvis.icon import FILE as ICON
 from jarvis.memory import Memory
 from jarvis.scenarios import ACTIONS, NAME, problem
@@ -35,7 +37,8 @@ from jarvis.settings import (
     with_defaults,
 )
 from jarvis.store import Store
-from jarvis.tools import all_tools, build_tools
+from jarvis.tools import all_tools, build_tools, mail
+from jarvis.tools.calendar import Calendars, clean_address
 from jarvis.windows import is_known_folder
 
 VOICES = {
@@ -94,6 +97,8 @@ SCENARIO_TEMPLATES = {
 }
 ADD_SCENARIO = "Додати сценарій"
 RECORD_SECONDS = 3
+CALENDAR_SETTINGS = "https://calendar.google.com/calendar/r/settings"
+MAIL_PASSWORDS = "https://myaccount.google.com/apppasswords"
 JOURNAL_LINES = 100
 
 SAMPLE = "Привіт! Я Джарвіс. Так звучатиме мій голос."
@@ -110,6 +115,7 @@ ACCENTS = {
     "Сценарії": ("#5c6818", "#b9c95c"),
     "Програми": ("#b4500f", "#f0a064"),
     "Погода й файли": ("#0e7490", "#5cc3de"),
+    "Календар і пошта": ("#7a5230", "#d6ab86"),
     "Сайти": ("#2f7a3b", "#7bcb88"),
     "Мовна модель": ("#a8326e", "#ee8fbd"),
     "Пам'ять": ("#8a6100", "#dfb24e"),
@@ -882,6 +888,69 @@ class Panel(ctk.CTk):
         self._pull = ctk.CTkButton(line, text="Завантажити", width=150, command=self._pull_model)
         self._pull.pack(side="left")
 
+    def _accounts_page(self, config: Config) -> None:
+        """Підключення зберігає одразу сховище паролів Windows, а не config.toml."""
+        page = self._page("Календар і пошта")
+        ctk.CTkLabel(
+            page,
+            text="Jarvis лише читає: нічого не надсилає, не змінює й не видаляє. "
+            "Адреса й пароль зберігаються у сховищі паролів Windows на цьому ПК.",
+            text_color=MUTED,
+            wraplength=2 * HINT_WIDTH - 60,
+            justify="left",
+        ).pack(anchor="w", padx=8, pady=(0, 6))
+        card = self._card(
+            page,
+            "Календар",
+            "У Google Календарі відкрийте на комп'ютері налаштування, виберіть ліворуч свій "
+            "календар, далі «Інтеграція календаря» і скопіюйте «Таємна адреса у форматі iCal». "
+            "Підійде й адреса iCal з іншого календаря. Можна додати кілька.",
+        )
+        self._calendars = ctk.CTkFrame(card, fg_color="transparent")
+        self._calendars.pack(fill="x", padx=16)
+        self._calendar_address = self._secret(card, "Таємна адреса: https://…/basic.ics")
+        self._calendar_button = self._connect_buttons(
+            card, self._connect_calendar, "Налаштування Google Календаря", CALENDAR_SETTINGS
+        )
+        card = self._card(
+            page,
+            "Пошта",
+            "Jarvis бачить лише від кого лист, тему й час. Для Gmail потрібна двоетапна перевірка "
+            "й окремий пароль програми: створіть його на сторінці Google і вставте сюди. "
+            "Він дає повний доступ до пошти, тому нікому його не показуйте; "
+            "відкликати можна там само.",
+        )
+        self._mail_state = ctk.CTkFrame(card, fg_color="transparent")
+        self._mail_state.pack(fill="x", padx=16)
+        self._mail_address = ctk.CTkEntry(card, placeholder_text="Адреса: name@gmail.com")
+        self._mail_address.pack(fill="x", padx=16, pady=(8, 0))
+        self._mail_password = self._secret(card, "Пароль програми")
+        self._mail_server = ctk.CTkEntry(
+            card, placeholder_text="Сервер IMAP, якщо Jarvis не визначить його сам"
+        )
+        self._mail_server.pack(fill="x", padx=16, pady=(8, 0))
+        self._mail_button = self._connect_buttons(
+            card, self._connect_mail, "Створити пароль Google", MAIL_PASSWORDS
+        )
+        self._show_accounts()
+
+    def _secret(self, card, hint: str) -> ctk.CTkEntry:
+        entry = ctk.CTkEntry(card, placeholder_text=hint, show="•")
+        entry.pack(fill="x", padx=16, pady=(8, 0))
+        return entry
+
+    def _connect_buttons(
+        self, card, connect: Callable[[], None], help_text: str, address: str
+    ) -> ctk.CTkButton:
+        line = ctk.CTkFrame(card, fg_color="transparent")
+        line.pack(fill="x", padx=16, pady=(8, 16))
+        button = ctk.CTkButton(line, text="Підключити", width=150, command=connect)
+        button.pack(side="left")
+        ctk.CTkButton(
+            line, text=help_text, width=230, command=lambda: webbrowser.open(address)
+        ).pack(side="left", padx=8)
+        return button
+
     def _sites_page(self, config: Config) -> None:
         page = self._page("Сайти")
         self._web_timeout = Slider(
@@ -1428,6 +1497,119 @@ class Panel(ctk.CTk):
         self._journal.insert("1.0", "\n".join(lines) or "Поки порожньо.")
         self._journal.configure(state="disabled")
 
+    def _show_accounts(self) -> None:
+        for frame in (self._calendars, self._mail_state):
+            for child in frame.winfo_children():
+                child.destroy()
+            # Порожня рамка сама не зменшується.
+            frame.configure(height=1)
+        try:
+            calendars, letters = vault.read(vault.CALENDARS) or [], vault.read(vault.MAIL)
+        except vault.VaultError as error:
+            self._say(str(error), error=True)
+            return
+        for item in calendars:
+            self._connected(self._calendars, item["name"], lambda item=item: self._drop(item))
+        if letters:
+            self._connected(self._mail_state, letters["address"], lambda: self._drop(None))
+
+    def _connected(self, frame, name: str, disconnect: Callable[[], None]) -> None:
+        line = ctk.CTkFrame(frame, fg_color="transparent")
+        line.pack(fill="x", pady=2)
+        ctk.CTkLabel(line, text=f"Підключено: {name}", anchor="w").pack(side="left")
+        button = ctk.CTkButton(line, text="Відключити", width=110, command=disconnect)
+        button.pack(side="right")
+        _tint(line, ACCENTS["Календар і пошта"])
+
+    def _drop(self, calendar: dict[str, str] | None) -> None:
+        """Відключає один календар або пошту, якщо calendar не вказано."""
+        try:
+            if calendar is None:
+                vault.delete(vault.MAIL)
+            else:
+                known = vault.read(vault.CALENDARS) or []
+                self._keep_calendars([item for item in known if item != calendar])
+        except vault.VaultError as error:
+            self._say(str(error), error=True)
+            return
+        self._show_accounts()
+        self._say("Відключено.")
+
+    def _keep_calendars(self, calendars: list[dict[str, str]]) -> None:
+        if calendars:
+            vault.write(vault.CALENDARS, calendars)
+        else:
+            vault.delete(vault.CALENDARS)
+
+    def _connect_calendar(self) -> None:
+        entered = self._calendar_address.get()
+
+        def work() -> dict[str, str]:
+            address = clean_address(entered)
+            name = asyncio.run(Calendars(mail.TIMEOUT).name(address))
+            return {"name": name[:80], "address": address}
+
+        def keep(item: dict[str, str]) -> None:
+            known = vault.read(vault.CALENDARS) or []
+            others = [other for other in known if other["address"] != item["address"]]
+            self._keep_calendars([*others, item])
+
+        self._connect(self._calendar_button, work, keep, [self._calendar_address])
+
+    def _connect_mail(self) -> None:
+        entered = [
+            field.get() for field in (self._mail_address, self._mail_password, self._mail_server)
+        ]
+
+        def work() -> dict[str, str]:
+            who = mail.account(*entered)
+            mail.check(who)
+            return asdict(who)
+
+        self._connect(
+            self._mail_button,
+            work,
+            lambda item: vault.write(vault.MAIL, item),
+            [self._mail_address, self._mail_password, self._mail_server],
+        )
+
+    def _connect(
+        self,
+        button: ctk.CTkButton,
+        work: Callable[[], dict[str, str]],
+        keep: Callable[[dict[str, str]], None],
+        fields: list[ctk.CTkEntry],
+    ) -> None:
+        """Перевіряє підключення у фоні й зберігає лише те, що працює."""
+        button.configure(state="disabled")
+        self._say("Перевіряю підключення…")
+
+        def attempt() -> dict[str, str] | str:
+            # Очікувані відмови повертаємо текстом: у журналі їм робити нічого.
+            try:
+                return work()
+            except ToolError as error:
+                return str(error)
+
+        def done(result: dict[str, str] | str | None, error: Exception | None) -> None:
+            if not button.winfo_exists():
+                return
+            button.configure(state="normal")
+            if error or isinstance(result, str):
+                self._say(result or "Не вдалося підключити.", error=True)
+                return
+            try:
+                keep(result)
+            except vault.VaultError as problem:
+                self._say(str(problem), error=True)
+                return
+            for field in fields:
+                field.delete(0, "end")
+            self._show_accounts()
+            self._say("Підключено. Можна одразу питати, перезапуск не потрібен.")
+
+        self._background(attempt, done)
+
     def _delete_history(self) -> None:
         question = "Видалити всі розмови й журнал дій? Скасувати це не можна."
         if not messagebox.askyesno("Налаштування Jarvis", question, icon="warning", default="no"):
@@ -1584,6 +1766,7 @@ _PAGES: dict[str, tuple[Callable[[Panel, Config], None], Callable[[Panel], dict[
     "Сценарії": (Panel._scenarios_page, Panel._scenarios_values),
     "Програми": (Panel._apps_page, Panel._apps_values),
     "Погода й файли": (Panel._data_page, Panel._data_values),
+    "Календар і пошта": (Panel._accounts_page, lambda panel: {}),
     "Сайти": (Panel._sites_page, Panel._sites_values),
     "Мовна модель": (Panel._model_page, Panel._model_values),
     "Пам'ять": (Panel._memory_page, Panel._memory_values),

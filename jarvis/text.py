@@ -70,3 +70,20 @@ def _same(asked: str, known: str) -> bool:
     if min(len(asked), len(known)) < 4:
         return False
     return difflib.SequenceMatcher(None, asked, known).ratio() >= 0.8
+
+
+def mentions(query: str, text: str) -> bool:
+    """Чи є в тексті всі слова запиту в будь-якому відмінку: «Нової пошти» і Nova Poshta."""
+    asked = [word for word in words(query) if len(word) > 2]
+    known = words(text)
+    return bool(asked) and all(any(_same_stem(word, other) for other in known) for word in asked)
+
+
+def _same_stem(asked: str, known: str) -> bool:
+    # Закінчення відкидаємо; всередині слова збіг має бути довшим: «банку» і PrivatBank.
+    if known.startswith(asked[: max(3, len(asked) - 2)]):
+        return True
+    if len(asked) == 3 and len(known) <= 4:
+        # «Олі» й «Оля» відрізняються останньою з трьох літер.
+        return known.startswith(asked[:2])
+    return len(asked) > 4 and asked[:-1] in known

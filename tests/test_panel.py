@@ -11,7 +11,19 @@ PROJECT_CONFIG = Path(__file__).parent.parent / "config.toml"
 
 
 @pytest.fixture
-def panel(tmp_path, fake_ollama):
+def saved(monkeypatch):
+    """Сховище паролів у пам'яті: справжнє сховище цього ПК тести не чіпають."""
+    from jarvis import vault
+
+    kept = {}
+    monkeypatch.setattr(vault, "read", kept.get)
+    monkeypatch.setattr(vault, "write", kept.__setitem__)
+    monkeypatch.setattr(vault, "delete", lambda name: kept.pop(name, None))
+    return kept
+
+
+@pytest.fixture
+def panel(tmp_path, fake_ollama, saved):
     from jarvis.panel import Panel
 
     path = Path(shutil.copy(PROJECT_CONFIG, tmp_path / "config.toml"))
@@ -246,3 +258,59 @@ def test_scenario_is_tried_without_saving(panel):
         panel.update()
     assert panel._status.cget("text") == "Гарного дня!"
     assert load_config(panel._path).scenarios == []
+
+
+def wait(panel, button):
+    while button.cget("state") == "disabled":
+        panel.update()
+
+
+def test_calendar_is_checked_before_it_is_kept(panel, saved, monkeypatch):
+    from jarvis import panel as module
+    from jarvis import vault
+
+    async def name(self, address):
+        return "Робота"
+
+    monkeypatch.setattr(module.Calendars, "name", name)
+    panel._calendar_address.insert(0, "https://calendar.google.com/calendar/r/settings")
+    panel._connect_calendar()
+    wait(panel, panel._calendar_button)
+    assert "iCal" in panel._status.cget("text")
+    assert not saved
+
+    address = "https://calendar.google.com/calendar/ical/a/private-1/basic.ics"
+    for _ in range(2):
+        panel._calendar_address.delete(0, "end")
+        panel._calendar_address.insert(0, address)
+        panel._connect_calendar()
+        wait(panel, panel._calendar_button)
+    assert saved == {vault.CALENDARS: [{"name": "Робота", "address": address}]}
+    assert panel._calendar_address.get() == ""
+    source = panel._path.read_bytes()
+    assert panel.save()
+    assert panel._path.read_bytes() == source
+    panel._drop(saved[vault.CALENDARS][0])
+    assert not saved
+
+
+def test_mail_with_a_wrong_password_is_not_kept(panel, saved, monkeypatch):
+    from jarvis import vault
+    from jarvis.executor import ToolError
+    from jarvis.tools import mail
+
+    def check(who):
+        if who.password != "good":
+            raise ToolError("Пошта не прийняла пароль.")
+
+    monkeypatch.setattr(mail, "check", check)
+    panel._mail_address.insert(0, "me@firm.example")
+    for password in ("bad", "good"):
+        panel._mail_password.delete(0, "end")
+        panel._mail_password.insert(0, password)
+        panel._connect_mail()
+        wait(panel, panel._mail_button)
+        assert (vault.MAIL in saved) == (password == "good")
+    assert saved[vault.MAIL]["server"] == "imap.firm.example"
+    panel._drop(None)
+    assert not saved

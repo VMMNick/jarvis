@@ -44,6 +44,9 @@ class Tool:
     # Результат уже є готовою відповіддю: у голосовому режимі модель не переказує його,
     # і відповідь звучить на секунду швидше.
     direct: bool = False
+    # Чужий текст, як-от теми листів: відповідь іде користувачеві повз модель, історію
+    # розмов і журнал, тож написане в листі не може змусити Jarvis щось зробити.
+    private: bool = False
     # Коротка назва для вікон, зрозуміла користувачеві.
     title: str = ""
 
@@ -98,11 +101,17 @@ class Executor:
     def __init__(self, tools: list[Tool]) -> None:
         self._tools = {tool.name: tool for tool in tools}
 
+    def has(self, name: str) -> bool:
+        return name in self._tools
+
     def schemas(self) -> list[dict[str, Any]]:
         return [tool.schema() for tool in self._tools.values()]
 
     def is_direct(self, name: str) -> bool:
         return name in self._tools and self._tools[name].direct
+
+    def is_private(self, name: str) -> bool:
+        return name in self._tools and self._tools[name].private
 
     def validate(self, name: str, arguments: Mapping[str, Any]) -> tuple[Tool, ToolArgs]:
         """Перевіряє виклик, нічого не виконуючи. Кидає ToolError, якщо він заборонений."""

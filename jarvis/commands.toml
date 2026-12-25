@@ -407,3 +407,51 @@ args = { action = "screen_off" }
 text = "Яка погода буде в неділю в Одесі?"
 tool = "weather"
 args = { day = "sunday", city = "Одеса" }
+
+[[case]]
+text = "Що в мене сьогодні?"
+tool = "calendar"
+args = { day = "today" }
+
+[[case]]
+text = "Що в мене заплановано на завтра?"
+tool = "calendar"
+args = { day = "tomorrow" }
+
+[[case]]
+text = "Коли в мене наступна зустріч?"
+tool = "calendar"
+args = { day = "next" }
+
+[[case]]
+text = "Які плани на цей тиждень?"
+tool = "calendar"
+args = { day = "week" }
+
+[[case]]
+text = "Чи вільна я завтра ввечері?"
+tool = "calendar"
+args = { day = "tomorrow" }
+
+[[case]]
+text = "Коли мені до стоматолога?"
+tool = "calendar"
+args = { query = "стоматолог" }
+
+[[case]]
+text = "Чи є важливі листи?"
+tool = "mail"
+args = { show = "important" }
+
+[[case]]
+text = "Перевір пошту"
+tool = "mail"
+args = { show = "new" }
+
+[[case]]
+text = "Чи писала мені Олена?"
+tool = "mail"
+args = { sender = "Олен" }
+
+[[case]]
+text = "Напиши листа Олені, що я запізнюся"
