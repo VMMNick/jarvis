@@ -264,7 +264,7 @@ def test_only_documents_inside_allowed_folders_open(folder):
     assert files.pick_file([folder], "резюме").name == "резюме.pdf"
     assert files.pick_file([folder], str(folder / "фото.jpg")).name == "фото.jpg"
     for name in ("setup.exe", "script.py"):
-        with pytest.raises(ToolError, match="заборонено"):
+        with pytest.raises(ToolError, match="небезпечно"):
             files.pick_file([folder], name)
     outside = folder.parent / "секрет.txt"
     for name in (str(outside), str(folder / ".." / "секрет.txt")):

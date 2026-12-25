@@ -34,7 +34,7 @@ class Fetcher:
                 response.raise_for_status()
                 return response.json()
         except (httpx.HTTPError, ValueError) as error:
-            raise ToolError("Сервіс не відповів. Перевірте інтернет і спробуйте ще раз.") from error
+            raise ToolError("Не можу достукатися до сервісу. Перевірте, чи є інтернет.") from error
 
 
 _SKY = {
@@ -207,7 +207,7 @@ def wikipedia_tool(fetch: Fetcher) -> Tool:
         if not pages or not pages[0].get("extract"):
             raise ToolError(f"У Вікіпедії немає статті про «{args.topic}».")
         page = pages[0]
-        return f"Вікіпедія, стаття «{page['title']}»: {page['extract'][:1500]}"
+        return f"За Вікіпедією, {page['title']}: {page['extract'][:1500]}"
 
     return Tool(
         name="wikipedia",

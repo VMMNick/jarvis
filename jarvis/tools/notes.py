@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import Field
 
 from jarvis.executor import Tool, ToolArgs, ToolError
+from jarvis.phrases import vary
 from jarvis.store import Reminder, Store, next_due
 from jarvis.text import number, plural
 
@@ -132,7 +133,7 @@ def reminders_tool(store: Store) -> Tool:
         chosen = choose(items, args.query, "Нагадувань немає.")
         for item in chosen:
             store.delete_reminder(item.id)
-        return "Скасовано: " + "; ".join(item.text for item in chosen) + "."
+        return "Скасував: " + "; ".join(item.text for item in chosen) + "."
 
     return Tool(
         name="reminders",
@@ -150,7 +151,7 @@ class AddNoteArgs(ToolArgs):
 def add_note_tool(store: Store) -> Tool:
     async def run(args: AddNoteArgs) -> str:
         store.add_note(args.text.strip())
-        return "Записав."
+        return vary("Записав.", "Занотував.", "Є, записав.")
 
     return Tool(
         name="add_note",
@@ -179,7 +180,7 @@ def notes_tool(store: Store) -> Tool:
         chosen = choose(items, args.query, "Нотаток немає.")
         for item in chosen:
             store.delete_note(item.id)
-        return "Видалено: " + "; ".join(item.text for item in chosen) + "."
+        return "Видалив: " + "; ".join(item.text for item in chosen) + "."
 
     def question(args: NotesArgs) -> str:
         if args.action == "list":

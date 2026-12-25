@@ -17,12 +17,55 @@ _REPLACEMENTS = [
     # Від шляху до файлу лишається назва без розширення.
     (re.compile(r"\b[A-Za-z]:\\(?:[^\\\s\"»]+\\)*([^\\\s\"».:]+)(?:\.\w+)?"), r"\1"),
     (re.compile(r"\b([A-Z]):\\?(?!\w):?"), lambda match: _DRIVES.get(match[1], match[1])),
+    # Кожен рядок списку звучить окремим реченням.
+    (re.compile(r"(?<![\s.!?…:;,])[ \t]*\n+"), ". "),
+    (re.compile(r"\bт\.\s?д\."), "так далі"),
+    (re.compile(r"\bт\.\s?п\."), "таке інше"),
+    (re.compile(r"\bнапр\.", re.IGNORECASE), "наприклад"),
     (re.compile(r"(?<=\w)_(?=\w)"), " "),
     (re.compile(r"[«»„“”\"*_`#<>{}\[\]|\\]+"), ""),
     (re.compile(r"\s[-–—]\s"), ", "),
 ]
 _DRIVES = {"C": "це", "D": "де", "E": "е", "F": "еф"}
+# «На дисках C і D», але не «57 °C».
+_DRIVE = re.compile(r"(?<![\w°+-])(?<!° )[C-F](?![\w+#-])")
 _DOT = re.compile(r"(?<=\w)\.(?=\w)")
+
+# Поширені іноземні слова, які побуквене читання спотворює. Розділ [tts.pronounce] важить більше.
+_COMMON = {
+    "wi-fi": "вай-фай", "wifi": "вай-фай", "bluetooth": "блютуз", "google": "гугл",
+    "chrome": "хром", "windows": "віндовс", "youtube": "ютуб", "gmail": "джимейл",
+    "microsoft": "майкрософт", "office": "офіс", "word": "ворд", "excel": "ексель",
+    "powerpoint": "павер поінт", "outlook": "аутлук", "edge": "едж", "firefox": "файрфокс",
+    "opera": "опера", "steam": "стім", "discord": "діскорд", "telegram": "телеграм",
+    "viber": "вайбер", "whatsapp": "вотсап", "zoom": "зум", "skype": "скайп",
+    "spotify": "спотіфай", "netflix": "нетфлікс", "facebook": "фейсбук", "instagram": "інстаграм",
+    "tiktok": "тікток", "twitch": "твіч", "github": "гітхаб", "python": "пайтон",
+    "c++": "сі плюс плюс",
+    "java": "джава", "javascript": "джаваскрипт", "docker": "докер", "linux": "лінукс",
+    "android": "андроїд", "apple": "епл", "iphone": "айфон", "samsung": "самсунг",
+    "intel": "інтел", "nvidia": "енвідіа", "geforce": "джифорс", "radeon": "радеон",
+    "jarvis": "джарвіс", "photoshop": "фотошоп", "minecraft": "майнкрафт", "ollama": "олама",
+    "visual": "віжуал", "studio": "студіо", "code": "код", "drive": "драйв", "store": "стор",
+    "online": "онлайн", "email": "імейл", "e-mail": "імейл", "ok": "окей", "gps": "джі пі ес",
+    "usb": "ю ес бі", "cpu": "сі пі ю", "gpu": "джі пі ю", "ram": "рам", "ip": "ай пі",
+    "ai": "ей ай", "url": "ю ар ел", "com": "ком", "org": "орг", "net": "нет", "ua": "ю ей",
+    "пк": "пе ка", "нбу": "ен бе у", "сша": "се ше а", "ші": "ше і",
+}  # fmt: skip
+_KNOWN = re.compile(
+    rf"(?<![\w-])(?:{'|'.join(sorted(map(re.escape, _COMMON), key=len, reverse=True))})(?![\w-])",
+    re.IGNORECASE,
+)
+# Скорочення без голосних читаємо за назвами літер: SSD, HDMI, ВПН.
+_ABBREVIATION = re.compile(r"\b(?:[B-DF-HJ-NP-TV-XZ]{2,5}|[БВГҐДЖЗЙКЛМНПРСТФХЦЧШЩ]{2,5})\b")
+_LETTERS = {
+    "B": "бі", "C": "сі", "D": "ді", "F": "еф", "G": "джі", "H": "ейч", "J": "джей", "K": "кей",
+    "L": "ел", "M": "ем", "N": "ен", "P": "пі", "Q": "кю", "R": "ар", "S": "ес", "T": "ті",
+    "V": "ві", "W": "дабл-ю", "X": "ікс", "Z": "зет",
+    "Б": "бе", "В": "ве", "Г": "ге", "Ґ": "ґе", "Д": "де", "Ж": "же", "З": "зе", "Й": "йот",
+    "К": "ка", "Л": "ел", "М": "ем", "Н": "ен", "П": "пе", "Р": "ер", "С": "ес", "Т": "те",
+    "Ф": "еф", "Х": "ха", "Ц": "це", "Ч": "че", "Ш": "ша", "Щ": "ща",
+}  # fmt: skip
 
 
 # Українські голоси мовчки пропускають латинські літери або читають їх нерозбірливо.
@@ -49,7 +92,11 @@ def speakable(text: str, pronounce: Mapping[str, str] | None = None) -> str:
             text,
             flags=re.IGNORECASE,
         )
+    if "диск" in text.lower():
+        text = _DRIVE.sub(lambda match: _DRIVES[match[0]], text)
+    text = _KNOWN.sub(lambda match: _COMMON[match[0].lower()], text)
     text = _DOT.sub(" крапка ", spell_numbers(text))
+    text = _ABBREVIATION.sub(lambda match: " ".join(_LETTERS[char] for char in match[0]), text)
     return re.sub(
         "[A-Za-z]+", lambda word: _LATIN_PART.sub(lambda m: _LATIN[m[0]], word[0].lower()), text
     )

@@ -40,8 +40,8 @@ def check_url_tool(config: WebConfig, transport: httpx.AsyncBaseTransport | None
                 elapsed = (time.perf_counter() - started) * 1000
         except httpx.TimeoutException:
             return f"{url} не відповів за {config.timeout_seconds:g} с."
-        except httpx.HTTPError as error:
-            return f"{url} недоступний: {type(error).__name__}."
+        except httpx.HTTPError:
+            return f"{url} недоступний: не вдалося з'єднатися."
         text = f"{url} відповів кодом {response.status_code} за {elapsed:.0f} мс. "
         text += _explain(response.status_code)
         if response.has_redirect_location:

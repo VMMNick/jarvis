@@ -9,10 +9,21 @@ _UNITS = (
 ).split()
 _TENS = "двадцять тридцять сорок п'ятдесят шістдесят сімдесят вісімдесят дев'яносто".split()
 _HUNDREDS = "сто двісті триста чотириста п'ятсот шістсот сімсот вісімсот дев'ятсот".split()
+# Родовий відмінок, як після «до», «від» чи «з»: до п'ятдесяти семи градусів.
+_UNITS_OF = (
+    "нуля одного двох трьох чотирьох п'яти шести семи восьми дев'яти десяти одинадцяти дванадцяти "
+    "тринадцяти чотирнадцяти п'ятнадцяти шістнадцяти сімнадцяти вісімнадцяти дев'ятнадцяти"
+).split()
+_TENS_OF = (
+    "двадцяти тридцяти сорока п'ятдесяти шістдесяти сімдесяти вісімдесяти дев'яноста"
+).split()
+_HUNDREDS_OF = (
+    "ста двохсот трьохсот чотирьохсот п'ятисот шестисот семисот восьмисот дев'ятисот"
+).split()
 _SCALES = [
-    (10**9, ("мільярд", "мільярди", "мільярдів"), False),
-    (10**6, ("мільйон", "мільйони", "мільйонів"), False),
-    (10**3, ("тисяча", "тисячі", "тисяч"), True),
+    (10**9, ("мільярд", "мільярди", "мільярдів", "мільярда"), False),
+    (10**6, ("мільйон", "мільйони", "мільйонів", "мільйона"), False),
+    (10**3, ("тисяча", "тисячі", "тисяч", "тисячі"), True),
 ]
 # Основи порядкових числівників; третій має м'яке закінчення.
 _ORDINALS = (
@@ -38,6 +49,10 @@ _SIGNS = [
     (r"(?:грн\b\.?|₴)", ("гривня", "гривні", "гривень", "гривні"), True),
     (r"(?:дол\b\.?|\$|USD\b)", ("долар", "долари", "доларів", "долара"), False),
     (r"(?:€|EUR\b)", ("євро",) * 4, False),
+    (r"млн\b\.?", ("мільйон", "мільйони", "мільйонів", "мільйона"), False),
+    (r"млрд\b\.?", ("мільярд", "мільярди", "мільярдів", "мільярда"), False),
+    (r"тис\b\.?", ("тисяча", "тисячі", "тисяч", "тисячі"), True),
+    (r"(?:сек|с)\b\.?", ("секунда", "секунди", "секунд", "секунди"), True),
     (r"хв\b\.?", ("хвилина", "хвилини", "хвилин", "хвилини"), True),
     (r"год\b\.?", ("година", "години", "годин", "години"), True),
 ]
@@ -45,8 +60,15 @@ _SUFFIX = {r"км/год\b": " на годину", r"м/с\b": " на секун
 _NUMBER = r"(?<![\w.,])([-−+]?)(\d{1,3}(?:[  ]\d{3})+|\d+)(?:[.,](\d{1,3}))?"
 _FEMININE = (
     r"(?=\s+(?:годин|хвилин|секунд|програм|сторін|гривн|папк|вкладк|помил|пісн|справ|"
-    r"людин|тисяч|копій|нотат|новин|команд|поді)\w*)"
+    r"людин|тисяч|копій|нотат|новин|команд|поді|сестр|гр[ау]\b)\w*)"
 )
+_NEUTER = re.compile(r"\s+(?:вікн|повідомлен|нагадуван|завдан|слов|фото|відео|місц|оновлен)\w*")
+_ACCUSATIVE = re.compile(r"\s+(?!\w*(?:му|ому)\b)\w+[ую]\b")
+_OF = re.compile(
+    r"(?:^|[\s(«])(?:до|від|із|зі|з|після|близько|біля|без|більше|менше|вище|нижче)\s+$",
+    re.IGNORECASE,
+)
+_ON = re.compile(r"(?:^|[\s(«])(?:на|за|через|під)\s+$", re.IGNORECASE)
 
 
 def plural(number: int, forms: tuple[str, ...]) -> str:
@@ -57,7 +79,16 @@ def plural(number: int, forms: tuple[str, ...]) -> str:
     return forms[2]
 
 
-def cardinal(number: int, feminine: bool = False) -> str:
+def _plural_of(number: int, forms: tuple[str, ...]) -> str:
+    return forms[3] if number % 10 == 1 and number % 100 != 11 else forms[2]
+
+
+def cardinal(number: int, feminine: bool = False, genitive: bool = False) -> str:
+    units, tens, hundreds, agree = _UNITS, _TENS, _HUNDREDS, plural
+    one, two = "одна", "дві"
+    if genitive:
+        units, tens, hundreds, agree = _UNITS_OF, _TENS_OF, _HUNDREDS_OF, _plural_of
+        one, two = "однієї", "двох"
     if number >= 10**12:
         return " ".join(_UNITS[int(digit)] for digit in str(number))
     words = []
@@ -65,22 +96,22 @@ def cardinal(number: int, feminine: bool = False) -> str:
         count, number = divmod(number, scale)
         if count:
             # «Тисяча двісті», а не «одна тисяча двісті».
-            words += [] if count == 1 else [cardinal(count, scale_feminine)]
-            words.append(plural(count, forms))
+            words += [] if count == 1 else [cardinal(count, scale_feminine, genitive)]
+            words.append(agree(count, forms))
     if number >= 100:
-        words.append(_HUNDREDS[number // 100 - 1])
+        words.append(hundreds[number // 100 - 1])
         number %= 100
     if number >= 20:
-        words.append(_TENS[number // 10 - 2])
+        words.append(tens[number // 10 - 2])
         number %= 10
     if number or not words:
-        words.append({1: "одна", 2: "дві"}.get(number, "") if feminine else "")
-        words[-1] = words[-1] or _UNITS[number]
+        words.append({1: one, 2: two}.get(number, "") if feminine else "")
+        words[-1] = words[-1] or units[number]
     return " ".join(words)
 
 
 def ordinal(number: int, ending: str) -> str:
-    """Порядковий числівник до 9999; ending: «а», «ій», «ого»."""
+    """Порядковий числівник до 9999; ending: «а», «ій», «ої», «у», «ого»."""
     if number >= 100 and number % 100:
         return f"{cardinal(number - number % 100)} {ordinal(number % 100, ending)}"
     if 20 < number < 100 and number % 10:
@@ -91,37 +122,57 @@ def ordinal(number: int, ending: str) -> str:
         return cardinal(number)
     stem = _ORDINALS[number] if number < 20 else _ORDINAL_TENS[number // 10 - 2]
     if stem == "трет":
-        ending = {"а": "я", "ій": "ій", "ого": "ього"}[ending]
+        ending = {"а": "я", "ій": "ій", "ої": "ьої", "у": "ю", "ого": "ього"}[ending]
     return stem + ending
 
 
 def _time(match: re.Match) -> str:
     before, hours, minutes = match[1] or "", int(match[2]), int(match[3])
-    located = before.strip().lower() in ("о", "об")
-    if located:
+    ending, hour = "а", "година"
+    if before.strip().lower() in ("о", "об"):
         before = "об " if hours == 11 else "о "
-    spoken = ordinal(hours, "ій" if located else "а")
+        ending, hour = "ій", ""
+    elif _OF.search(match.string[: match.start()]):
+        ending, hour = "ої", "години"
+    elif _ON.search(match.string[: match.start()]):
+        ending, hour = "у", "годину"
+    spoken = ordinal(hours, ending)
     if minutes:
         spoken += f" {'нуль ' if minutes < 10 else ''}{cardinal(minutes, feminine=True)}"
-    elif not located:
-        spoken += " година"
+    elif hour:
+        spoken += f" {hour}"
     return before + spoken
 
 
 def _number(match: re.Match, forms: tuple[str, ...] | None, feminine: bool, suffix="") -> str:
     sign = {"": "", "+": "плюс "}.get(match[1], "мінус ")
     whole, fraction = int(re.sub(r"\D", "", match[2])), (match[3] or "").rstrip("0")
+    before, after = match.string[: match.start()], match.string[match.end() :]
+    genitive = bool(_OF.search(before)) and not match[1]
     if fraction:
         # «5,2» як «п'ять і дві десятих»: так кажуть у розмові.
         if len(fraction) == 1:
-            spoken = f"{cardinal(whole)} і {cardinal(int(fraction), True)} десят"
-            spoken += "а" if fraction == "1" else "их"
+            tenths = cardinal(int(fraction), True, genitive)
+            spoken = f"{cardinal(whole, genitive=genitive)} і {tenths} десят"
+            spoken += "а" if fraction == "1" and not genitive else "их"
+            spoken = spoken.replace("однієї десятих", "однієї десятої")
         else:
             zeros = "нуль " * (len(fraction) - len(fraction.lstrip("0")))
             spoken = f"{cardinal(whole)} кома {zeros}{cardinal(int(fraction))}"
         return sign + spoken + (f" {forms[3]}" if forms else "") + suffix
-    unit = f" {plural(whole, forms)}" if forms else ""
-    return sign + cardinal(whole, feminine) + unit + suffix
+    spoken = cardinal(whole, feminine, genitive)
+    if forms:
+        # «Через одну хвилину», а не «через одна хвилина».
+        moved = feminine and spoken.endswith("одна") and _ON.search(before)
+        unit = (_plural_of if genitive else plural)(whole, forms)
+        if moved:
+            spoken, unit = spoken[:-1] + "у", unit[:-1] + ("ю" if unit.endswith("я") else "у")
+        return f"{sign}{spoken} {unit}{suffix}"
+    if spoken.endswith("одна") and _ACCUSATIVE.match(after):
+        spoken = spoken[:-1] + "у"
+    elif spoken.endswith("один") and _NEUTER.match(after):
+        spoken = spoken[:-2] + "не"
+    return sign + spoken + suffix
 
 
 def _date(match: re.Match) -> str:
@@ -137,6 +188,7 @@ def _dotted(match: re.Match) -> str:
 
 def spell_numbers(text: str) -> str:
     text = re.sub(r"(?<![\w.])(\d{1,2})\.(\d\d)\.(\d{4})(?![\w]|\.\d)", _date, text)
+    text = re.sub(r"(?<=\()(\d\d)\.(\d\d)()(?=\))", _date, text)
     # Версії й адреси, наприклад qwen3.5 або 192.168.0.1, не є дробами.
     text = re.sub(r"(?<=[A-Za-z])\d+(?:\.\d+)+|\b\d+(?:\.\d+){2,}", _dotted, text)
     text = re.sub(r"\b((?:об?|Об?)\s+)?([01]?\d|2[0-3]):([0-5]\d)(?::\d\d)?\b", _time, text)

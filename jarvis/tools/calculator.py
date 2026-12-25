@@ -62,7 +62,7 @@ class CalculateArgs(ToolArgs):
 
 def calculate_tool() -> Tool:
     async def run(args: CalculateArgs) -> str:
-        return f"Результат: {number(calculate(args.expression), 6)}"
+        return f"Виходить {number(calculate(args.expression), 6)}."
 
     return Tool(
         name="calculate",

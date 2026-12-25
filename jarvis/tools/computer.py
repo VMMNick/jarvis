@@ -11,6 +11,7 @@ from pydantic import Field
 
 from jarvis import windows
 from jarvis.executor import Tool, ToolArgs, ToolError
+from jarvis.phrases import vary
 from jarvis.tools.device import new_level
 
 STEP = 10
@@ -39,15 +40,17 @@ def _speakers():
 def change_volume(args: VolumeArgs, speakers) -> str:
     current = round(speakers.GetMasterVolumeLevelScalar() * 100)
     if args.action == "get":
-        return f"Гучність {current}%." if not speakers.GetMute() else "Звук вимкнено."
+        return f"Зараз гучність {current}%." if not speakers.GetMute() else "Звук вимкнено."
     if args.action in ("mute", "unmute"):
         speakers.SetMute(args.action == "mute", None)
-        return "Вимкнув звук." if args.action == "mute" else "Увімкнув звук."
+        return "Вимкнув звук." if args.action == "mute" else "Звук знову є."
     level = new_level(args.action, args.level, current, STEP)
     speakers.SetMasterVolumeLevelScalar(level / 100, None)
     if args.action != "down" and level:
         speakers.SetMute(False, None)
-    return f"Гучність {level}%."
+    if level == current:
+        return "Гучніше вже нікуди." if level == 100 else f"Гучність і так {level}%."
+    return f"{'Гучніше' if level > current else 'Тихіше'}, тепер {level}%."
 
 
 def volume_tool() -> Tool:
@@ -55,7 +58,9 @@ def volume_tool() -> Tool:
         try:
             return change_volume(args, _speakers())
         except (OSError, windows.COMError) as error:
-            raise ToolError("Не вдалося змінити гучність: немає пристрою звуку.") from error
+            raise ToolError(
+                "Не можу змінити гучність: Windows не бачить ні колонок, ні навушників."
+            ) from error
 
     async def run(args: VolumeArgs) -> str:
         return await asyncio.to_thread(work, args)
@@ -76,13 +81,17 @@ class MediaArgs(ToolArgs):
     )
 
 
-_MEDIA = {"play_pause": "Готово.", "next": "Наступний трек.", "previous": "Попередній трек."}
+_MEDIA = {
+    "play_pause": ("Готово.", "Зроблено.", "Є."),
+    "next": ("Вмикаю наступну.", "Перемикаю далі."),
+    "previous": ("Повертаю попередню.", "Вмикаю попередню."),
+}
 
 
 def media_tool() -> Tool:
     async def run(args: MediaArgs) -> str:
         windows.press(args.action)
-        return _MEDIA[args.action]
+        return vary(*_MEDIA[args.action])
 
     return Tool(
         name="media",
@@ -139,7 +148,7 @@ def _screenshot() -> str:
         time.sleep(0.25)
         if set(folder.glob("*.png")) - before:
             return "Зробив знімок екрана, він у папці зі знімками."
-    raise ToolError("Windows не зберегла знімок екрана.")
+    raise ToolError("Знімок екрана чомусь не зберігся. Спробуйте ще раз.")
 
 
 def _act(action: str) -> str:
@@ -148,13 +157,13 @@ def _act(action: str) -> str:
             return _screenshot()
         case "show_desktop":
             windows.press("show_desktop")
-            return "Готово."
+            return "Згорнув усі вікна."
         case "screen_off":
             windows.turn_screen_off()
             return "Вимикаю екран."
         case "empty_recycle_bin":
             if not windows.empty_recycle_bin():
-                raise ToolError("Кошик уже порожній або його не вдалося очистити.")
+                raise ToolError("Здається, кошик і так порожній.")
             return "Очистив кошик."
         case "lock":
             done, answer = windows.lock(), "Блокую комп'ютер."
@@ -168,10 +177,10 @@ def _act(action: str) -> str:
             answer = "Перезавантажую комп'ютер за пів хвилини."
         case _:
             if _shutdown("/a"):
-                raise ToolError("Вимкнення не було заплановано.")
-            return "Скасував вимкнення."
+                raise ToolError("А вимикатися комп'ютер і не збирався.")
+            return "Добре, комп'ютер не вимикаю."
     if not done:
-        raise ToolError("Windows не виконала цю дію.")
+        raise ToolError("Windows не дала цього зробити.")
     return answer
 
 

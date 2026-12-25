@@ -31,7 +31,7 @@ from jarvis.tools.selection import NAME as SELECTION
 from jarvis.tools.selection import understand
 
 MAX_STEPS = 5
-NOT_CONFIRMED = "Без вашого підтвердження нічого не роблю."
+NOT_CONFIRMED = "Гаразд, тоді не чіпаю."
 # Замість особистого: так його не бачать ні модель, ні журнал.
 PRIVATE = "Користувач уже отримав відповідь. Її зміст особистий, тому тут його немає."
 
@@ -209,7 +209,7 @@ class Assistant:
         ready = self._executor.is_readable if self._light else self._executor.is_direct
         said = [text, *(item["content"] for item in history if item["role"] == "user")]
         exchange: list[dict] = [{"role": "user", "content": text}]
-        answer = "Не вдалося завершити запит: модель викликала забагато функцій поспіль."
+        answer = "Щось я заплутався. Попросіть, будь ласка, по частинах."
         reminder: list[dict] = []
         unsaved: list[ToolResult] = []
         told = ""
@@ -217,7 +217,9 @@ class Assistant:
         for _ in range(MAX_STEPS):
             reply = await self._llm.chat(context + exchange + reminder, schemas)
             if not reply.tool_calls:
-                answer = (reply.content or "").strip() or "Модель повернула порожню відповідь."
+                answer = (
+                    reply.content or ""
+                ).strip() or "Навіть не знаю, що сказати. Спробуйте іншими словами."
                 promised = _EMPTY_PROMISE.search(answer)
                 asked = not reminder and _NEEDS_CALL.search(text)
                 if told:
@@ -234,7 +236,7 @@ class Assistant:
                 if len(exchange) > 1 or not (promised or asked):
                     break
                 if reminder:
-                    answer = "Не вдалося виконати команду. Спробуйте сказати її інакше."
+                    answer = "Не вийшло. Спробуйте сказати це іншими словами."
                     break
                 reminder = [
                     {"role": "assistant", "content": answer},

@@ -78,7 +78,7 @@ def test_endless_tool_calls_stop(fake_ollama):
     assistant, _, ran = make(fake_ollama)
     for _ in range(MAX_STEPS + 3):
         fake_ollama.call("echo", text="ще")
-    assert "забагато" in asyncio.run(assistant.ask("x", "console", yes))
+    assert "заплутався" in asyncio.run(assistant.ask("x", "console", yes))
     assert len(ran) == MAX_STEPS
 
 
@@ -153,7 +153,7 @@ def test_repeated_promise_is_reported_as_failure(fake_ollama):
     fake_ollama.say("Відкриваю Провідник.")
     fake_ollama.say("Відкриваю Провідник.")
     answer = asyncio.run(assistant.ask("покажи провідник", "console", no))
-    assert answer.startswith("Не вдалося")
+    assert answer.startswith("Не вийшло")
 
 
 def test_ollama_errors_are_readable(fake_ollama):

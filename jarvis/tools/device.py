@@ -10,6 +10,7 @@ from pydantic import Field, model_validator
 
 from jarvis import windows
 from jarvis.executor import Tool, ToolArgs, ToolError
+from jarvis.phrases import vary
 from jarvis.tools.programs import SYSTEM_WINDOWS, Catalog, program_windows
 
 STEP = 20
@@ -68,7 +69,7 @@ def window_tool(catalog: Catalog) -> Tool:
                 raise ToolError(f"Відкритих вікон програми {title} немає.")
             window = found[0]
         elif (window := windows.active()) is None:
-            raise ToolError("Немає активного вікна. Назвіть програму.")
+            raise ToolError("Не бачу активного вікна. Скажіть, яка це програма.")
         windows.arrange(window, args.action)
         return _WINDOW_ANSWERS[args.action]
 
@@ -96,7 +97,7 @@ class BrightnessArgs(ToolArgs):
 def new_level(action: str, level: int | None, current: int, step: int) -> int:
     if action == "set":
         if level is None:
-            raise ToolError("Не вказано рівень.")
+            raise ToolError("На скільки відсотків?")
         return level
     change = level or step
     return max(0, min(100, current + change if action == "up" else current - change))
@@ -107,13 +108,15 @@ def brightness_tool() -> Tool:
         try:
             current = windows.brightness()
             if args.action == "get":
-                return f"Яскравість {current}%."
+                return f"Зараз яскравість {current}%."
             # Нуль на деяких екранах вимикає підсвічування повністю.
             level = max(5, new_level(args.action, args.level, current, STEP))
             windows.set_brightness(level)
         except (OSError, windows.COMError) as error:
-            raise ToolError("Цей екран не дає змінювати яскравість програмно.") from error
-        return f"Яскравість {level}%."
+            raise ToolError("Яскравість цього екрана змінюється лише кнопками на ньому.") from error
+        if level == current:
+            return f"Яскравість і так {level}%."
+        return f"{'Яскравіше' if level > current else 'Темніше'}, тепер {level}%."
 
     async def run(args: BrightnessArgs) -> str:
         return await asyncio.to_thread(work, args)
@@ -144,7 +147,7 @@ async def _radios(device: str) -> list:
     kind = RadioKind.WI_FI if device == "wifi" else RadioKind.BLUETOOTH
     radios = [radio for radio in await Radio.get_radios_async() if radio.kind == kind]
     if not radios:
-        raise ToolError(f"На цьому ПК немає пристрою {_WIRELESS[device]}.")
+        raise ToolError(f"Не бачу {_WIRELESS[device]} на цьому комп'ютері.")
     return radios
 
 
@@ -158,7 +161,7 @@ async def _switch_radio(device: str, on: bool) -> None:
     from winrt.windows.devices.radios import Radio, RadioAccessStatus, RadioState
 
     if await Radio.request_access_async() != RadioAccessStatus.ALLOWED:
-        raise ToolError("Windows не дозволила керувати бездротовим зв'язком.")
+        raise ToolError("Windows не дозволяє мені цим керувати.")
     state = RadioState.ON if on else RadioState.OFF
     for radio in await _radios(device):
         if await radio.set_state_async(state) != RadioAccessStatus.ALLOWED:
@@ -257,7 +260,7 @@ def type_text_tool() -> Tool:
         if window is None:
             raise ToolError("Спершу клацніть у вікні, куди вводити текст.")
         await asyncio.to_thread(windows.type_text, text)
-        return "Набрав."
+        return vary("Написав.", "Є, написав.")
 
     return Tool(
         name="type_text",

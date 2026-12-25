@@ -120,7 +120,9 @@ def pick_file(folders: list[Path], name: str) -> Path:
     if not path.exists():
         raise ToolError(f"Файлу «{path.name}» немає.")
     if not path.is_dir() and path.suffix.lower() not in OPENABLE:
-        raise ToolError(f"Файли {path.suffix or 'без розширення'} відкривати заборонено.")
+        raise ToolError(
+            f"Файли {path.suffix or 'без розширення'} не відкриваю: це може бути небезпечно."
+        )
     return path
 
 
