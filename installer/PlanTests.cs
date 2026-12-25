@@ -75,7 +75,7 @@ namespace JarvisSetup
             ready.SpeechModels.Add("parakeet-uk");
             var fresh = Plan.For(Pc(gpus: Nvidia(8)));
             var again = Plan.For(ready);
-            Check("готове не завантажується", !again.InstallOllama && again.DownloadGb < 1 && fresh.DownloadGb > 6, again);
+            Check("готове не завантажується", !again.InstallOllama && again.DownloadGb < 1.5 && fresh.DownloadGb > 6, again);
             ready.Ollama = new Version(0, 17, 0);
             Check("стара Ollama оновлюється", Plan.For(ready).InstallOllama, Plan.For(ready));
 

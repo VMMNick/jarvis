@@ -132,7 +132,7 @@ async def run_voice(assistant: Assistant, config, store: Store) -> None:
     from jarvis.speech.tts import TextToSpeech
 
     print("Завантажую розпізнавання й голос...")
-    stt = await asyncio.to_thread(SpeechToText, config.stt)
+    stt = await asyncio.to_thread(SpeechToText, config.stt, config.tts.pronounce)
     tts = await asyncio.to_thread(TextToSpeech, config.tts)
     channel = VoiceChannel(assistant, Microphone(), stt, tts)
     loop = asyncio.get_running_loop()

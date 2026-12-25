@@ -71,7 +71,7 @@ def check_voice(config: Config) -> float:
     sound = np.concatenate([audio for _, audio in parts]).astype(np.float32) / 32768
     length = int(len(sound) * SAMPLE_RATE / rate)
     sound = np.interp(np.arange(length) * rate / SAMPLE_RATE, np.arange(len(sound)), sound)
-    stt = SpeechToText(config.stt)
+    stt = SpeechToText(config.stt, config.tts.pronounce)
     started = time.perf_counter()
     text = stt.transcribe(sound.astype(np.float32))
     seconds = time.perf_counter() - started

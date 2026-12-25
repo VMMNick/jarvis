@@ -3,11 +3,13 @@
 import logging
 import os
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
 
 from jarvis.config import STTConfig
+from jarvis.speech.names import restore_names
 
 SAMPLE_RATE = 16_000
 PARAKEET = "parakeet-uk"
@@ -77,8 +79,10 @@ class _Parakeet:
 
 
 class SpeechToText:
-    def __init__(self, config: STTConfig) -> None:
+    def __init__(self, config: STTConfig, names: Mapping[str, str] | None = None) -> None:
+        """``names``: іноземні назви та їхня вимова, щоб упізнати їх у розпізнаному тексті."""
         self._config = config
+        self._names = names or {}
         self._parakeet = None
         if config.model == PARAKEET:
             self.device = "cpu"
@@ -113,7 +117,9 @@ class SpeechToText:
     def transcribe(self, audio: np.ndarray) -> str:
         """Перетворює моно float32 16 кГц на текст. Порожній рядок, якщо мовлення немає."""
         audio = np.concatenate([_PAUSE, audio, _PAUSE])
-        return self._parakeet.transcribe(audio) if self._parakeet else self._run(audio, vad=True)
+        if self._parakeet:
+            return restore_names(self._parakeet.transcribe(audio), self._names)
+        return self._run(audio, vad=True)
 
     def _run(self, audio: np.ndarray, vad: bool) -> str:
         segments, _ = self._model.transcribe(
