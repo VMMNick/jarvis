@@ -79,7 +79,12 @@ jobs:
           name: JarvisSetup
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "$GITHUB_REF_NAME" JarvisSetup.exe --repo "$GITHUB_REPOSITORY"
-          --title "Jarvis $GITHUB_REF_NAME"
-          --notes "Завантажте JarvisSetup.exe і запустіть: він перевірить ПК, покаже, наскільки повно працюватиме Jarvis, і встановить усе потрібне. Файл без цифрового підпису, тому Windows може показати попередження: «Докладніше», потім «Усе одно запустити»."
+          NOTES: >-
+            Завантажте JarvisSetup.exe і запустіть: він перевірить ПК, покаже, наскільки повно
+            працюватиме Jarvis, і встановить усе потрібне. Файл без цифрового підпису, тому Windows
+            може показати попередження: «Докладніше», потім «Усе одно запустити».
+        run: |
+          export GH_REPO="$GITHUB_REPOSITORY"
+          # Випуск міг бути створений вручну на сайті разом із міткою.
+          gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --title "Jarvis $GITHUB_REF_NAME" --notes "$NOTES"
+          gh release upload "$GITHUB_REF_NAME" JarvisSetup.exe --clobber
