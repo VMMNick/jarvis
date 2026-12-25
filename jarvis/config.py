@@ -47,6 +47,11 @@ class VoiceConfig(_Section):
     hotkey: str = "<ctrl>+<shift>+<space>"
 
 
+class WidgetConfig(_Section):
+    # active: лише під час розмови, always: завжди на екрані, off: ніколи.
+    show: Literal["active", "always", "off"] = "active"
+
+
 class STTConfig(_Section):
     model: str = "parakeet-uk"
     language: str = "uk"
@@ -78,6 +83,7 @@ class Config(_Section):
     files: FilesConfig = FilesConfig()
     weather: WeatherConfig = WeatherConfig()
     voice: VoiceConfig = VoiceConfig()
+    widget: WidgetConfig = WidgetConfig()
     stt: STTConfig = STTConfig()
     tts: TTSConfig = TTSConfig()
     apps: dict[str, AppConfig] = {}

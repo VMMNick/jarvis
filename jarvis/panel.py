@@ -638,7 +638,7 @@ class Panel(ctk.CTk):
         except OSError as error:
             self._say(f"Не вдалося запустити: {error}", error=True)
             return
-        self._say("Збережено. Jarvis запускається в окремому вікні.")
+        self._say("Збережено. Jarvis запускається у фоні, його іконка біля годинника.")
 
     def _add_app(self) -> None:
         if path := pick_program():

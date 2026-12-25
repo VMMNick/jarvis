@@ -10,6 +10,7 @@ from jarvis.executor import Executor
 from jarvis.llm import LLM
 from jarvis.memory import Memory
 from jarvis.speech.hotkey import HoldDetector
+from jarvis.speech.microphone import MicrophoneError
 from jarvis.speech.stt import SAMPLE_RATE
 from jarvis.speech.tts import speakable
 
@@ -157,3 +158,54 @@ def test_reminder_waits_for_the_current_answer(fake_ollama):
 
     asyncio.run(scenario())
     assert tts.spoken == ["Вітаю!", "Нагадую: чай."]
+
+
+def test_view_follows_the_conversation(fake_ollama):
+    seen = []
+
+    class FakeView:
+        def show(self, state, text=""):
+            seen.append((state.name, text))
+
+    channel, _, _ = make(fake_ollama)
+    channel._view = FakeView()
+    fake_ollama.say("Вітаю!")
+
+    async def scenario():
+        await press_once(channel)
+        await channel.wait_speech()
+
+    asyncio.run(scenario())
+    assert seen == [
+        ("LISTENING", ""),
+        ("THINKING", ""),
+        ("THINKING", "привіт"),
+        ("SPEAKING", "Вітаю!"),
+        ("READY", ""),
+    ]
+
+
+def test_paused_channel_ignores_keys(fake_ollama):
+    channel, _, _ = make(fake_ollama)
+    channel.paused = True
+    channel.key_down()
+    channel.key_up()
+    # Відпускання проходить і на паузі, щоб завершити вже розпочатий запис.
+    assert channel._keys.get_nowait() is False and channel._keys.empty()
+
+
+def test_microphone_error_stays_visible(fake_ollama):
+    seen = []
+
+    class FakeView:
+        def show(self, state, text=""):
+            seen.append((state.name, text))
+
+    class BrokenMicrophone:
+        def start(self):
+            raise MicrophoneError("зайнятий")
+
+    channel, _, _ = make(fake_ollama)
+    channel._view, channel._microphone = FakeView(), BrokenMicrophone()
+    asyncio.run(press_once(channel))
+    assert seen == [("ERROR", "Мікрофон недоступний: зайнятий")]
