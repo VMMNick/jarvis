@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from jarvis.config import load_config
+from jarvis.tools import build_tools
 
 PROJECT_CONFIG = Path(__file__).parent.parent / "config.toml"
 
@@ -21,6 +22,8 @@ def panel(tmp_path, fake_ollama):
     except tkinter.TclError as error:
         pytest.skip(f"немає екрана: {error}")
     window.withdraw()
+    for title in window._buttons:
+        window.show(title)
     yield window
     window.destroy()
 
@@ -35,6 +38,7 @@ def test_edits_reach_the_config(panel):
     panel._voice.set("Олекса")
     panel._stt_model.set("Whisper large-v2 (відеокарта)")
     panel._device.set("Процесор")
+    panel._match_precision("Процесор")
     panel._think.select()
     panel._local.insert("1.0", "http://localhost:3000/\n")
     panel._pronounce.add("Steam", "стім")
@@ -56,6 +60,58 @@ def test_edits_reach_the_config(panel):
     assert "vscode" not in config.apps
 
 
+def test_advanced_edits_reach_the_config(panel):
+    panel._name.insert(0, "Коля")
+    panel._formal.set("На «ти»")
+    panel._length.set("Докладні")
+    panel._instructions.insert("1.0", "Жартуй.")
+    panel._mode.set("Натиснути двічі")
+    panel._speak.deselect()
+    panel._tools["check_url"].set("Вимкнено")
+    panel._tools["open_app"].set("Питати")
+    panel._host.delete(0, "end")
+    panel._host.insert(0, "192.168.0.5:11434/")
+    panel._apps.add("Гра", r"C:\Гра.exe", r'--dir "C:\Мої ігри" -w')
+    assert panel.save()
+
+    config = load_config(panel._path)
+    character = config.assistant
+    assert (character.name, character.formal, character.length) == ("Коля", False, "detailed")
+    assert character.instructions == "Жартуй."
+    assert (config.voice.mode, config.voice.speak) == ("toggle", False)
+    assert (config.tools.off, config.tools.ask) == (["check_url"], ["open_app"])
+    assert config.llm.host == "http://192.168.0.5:11434"
+    assert config.apps["app"].args == ["--dir", r"C:\Мої ігри", "-w"]
+
+
+def test_defaults_fill_the_window_but_wait_for_save(panel):
+    panel._speed._slider.set(1.5)
+    panel._apps.add("Telegram", r"C:\Telegram.exe")
+    assert panel.save()
+    panel._reset()
+    assert load_config(panel._path).tts.speed == 1.5
+    assert panel.save()
+    config = load_config(panel._path)
+    assert config.tts.speed == 1.0
+    assert "telegram" in config.apps
+
+
+def test_journal_and_deleting_history(panel, monkeypatch):
+    from jarvis import panel as module
+    from jarvis.memory import Memory
+
+    memory = Memory(panel._config.memory.path)
+    memory.log_tool("voice", "open_app", {}, "ok", "Програму запущено.")
+    memory.close()
+    panel._show_journal()
+    text = panel._journal.get("1.0", "end")
+    assert "Відкривати програми, виконано: Програму запущено." in text
+
+    monkeypatch.setattr(module.messagebox, "askyesno", lambda *args, **options: True)
+    panel._delete_history()
+    assert "Поки порожньо" in panel._journal.get("1.0", "end")
+
+
 def test_incomplete_row_is_reported_and_not_saved(panel):
     source = panel._path.read_bytes()
     panel._apps.add("Без шляху", "")
@@ -69,3 +125,51 @@ def test_value_unknown_to_the_window_survives(panel):
 
     choice = Choice(panel, {"Перша": "a"}, "власна")
     assert choice.value() == "власна"
+
+
+def test_pages_never_opened_are_left_alone(tmp_path, panel):
+    from jarvis.panel import Panel
+
+    window = Panel(panel._path, load_config(panel._path))
+    try:
+        assert set(window.collect()) == {"assistant"}
+        window._name.insert(0, "Коля")
+        assert window.save()
+        window.show("Голос")
+        window._speed._slider.set(1.5)
+        assert window.save()
+        config = load_config(panel._path)
+        assert (config.assistant.name, config.tts.speed) == ("Коля", 1.5)
+        assert config.apps
+    finally:
+        window.destroy()
+
+
+def test_restored_copy_is_saved_without_opening_pages(tmp_path, panel, monkeypatch):
+    from jarvis import panel as module
+
+    copy = tmp_path / "copy.toml"
+    text = panel._path.read_text("utf-8").replace("speed = 1.0", "speed = 1.4")
+    copy.write_text(text.replace("[apps.notepad]", "[apps.other]"), "utf-8")
+    monkeypatch.setattr(module.filedialog, "askopenfilename", lambda **options: str(copy))
+    panel._import()
+    assert load_config(panel._path).tts.speed == 1.0
+    assert panel.save()
+    config = load_config(panel._path)
+    assert config.tts.speed == 1.4
+    assert "other" in config.apps
+    assert "notepad" not in config.apps
+    assert "# Налаштування Jarvis." in panel._path.read_text("utf-8")
+
+
+def test_risky_abilities_keep_their_confirmation(panel):
+    computer = panel._tools["computer"]
+    assert computer.get() == "Дозволено"
+    computer.set("Питати")
+    assert panel.save()
+    tools = {tool.name: tool for tool in build_tools(load_config(panel._path))}
+    assert tools["computer"].dangerous is True
+    computer.set("Дозволено")
+    assert panel.save()
+    tools = {tool.name: tool for tool in build_tools(load_config(panel._path))}
+    assert callable(tools["computer"].dangerous)

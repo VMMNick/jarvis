@@ -1,11 +1,15 @@
 """Вікно налаштувань: python -m jarvis --settings"""
 
+import itertools
 import logging
 import os
 import queue
+import shutil
+import subprocess
 import threading
 import tomllib
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox
 from typing import Any
@@ -13,9 +17,22 @@ from typing import Any
 import customtkinter as ctk
 from pydantic import ValidationError
 
-from jarvis import launcher
-from jarvis.config import Config, TTSConfig, load_config
-from jarvis.settings import app_key, hotkey_from_keys, hotkey_title, local_addresses, save
+from jarvis import autostart, launcher
+from jarvis.config import Config, LLMConfig, TTSConfig, load_config
+from jarvis.executor import Tool
+from jarvis.memory import Memory
+from jarvis.settings import (
+    app_key,
+    hotkey_from_keys,
+    hotkey_title,
+    join_arguments,
+    local_addresses,
+    save,
+    split_arguments,
+    with_defaults,
+)
+from jarvis.store import Store
+from jarvis.tools import all_tools
 from jarvis.windows import is_known_folder
 
 VOICES = {
@@ -35,6 +52,31 @@ SPEECH_MODELS = {
     "Whisper small (процесор)": "small",
 }
 DEVICES = {"Відеокарта NVIDIA": "cuda", "Процесор": "cpu"}
+LANGUAGES = {"Українська": "uk", "Англійська": "en", "Польська": "pl", "Німецька": "de"}
+PRECISIONS = {
+    "Економна (int8)": "int8",
+    "Збалансована (int8_float32)": "int8_float32",
+    "Висока (float16)": "float16",
+    "Найвища (float32)": "float32",
+}
+HOTKEY_MODES = {"Утримувати": "hold", "Натиснути двічі": "toggle"}
+LENGTHS = {"Якнайкоротші": "short", "Звичайні": "normal", "Докладні": "detailed"}
+FORMS = {"На «ви»": True, "На «ти»": False}
+ALLOW, ASK, OFF = "Дозволено", "Питати", "Вимкнено"
+THEMES = {"Як у Windows": "system", "Світла": "light", "Темна": "dark"}
+SCALES = {f"{percent}%": percent / 100 for percent in (80, 90, 100, 110, 125, 150)}
+KEEP_DAYS = {"Завжди": 0, "Тиждень": 7, "Місяць": 30, "Рік": 365}
+ANSWER_LIMITS = {"Без обмеження": 0, "256 токенів": 256, "512 токенів": 512, "1024 токени": 1024}
+KEEP_ALIVE = {"Не тримати": 0, "5 хвилин": 5, "30 хвилин": 30, "2 години": 120, "Добу": 1440}
+DEFAULT_DEVICE = {"Типовий у Windows": ""}
+WIDGET_MODES = {
+    "Лише під час розмови": "active",
+    "Завжди на екрані": "always",
+    "Не показувати": "off",
+}
+RECORD_SECONDS = 3
+JOURNAL_LINES = 100
+
 SAMPLE = "Привіт! Я Джарвіс. Так звучатиме мій голос."
 
 MUTED = ("gray40", "gray65")
@@ -49,8 +91,8 @@ log = logging.getLogger(__name__)
 class Choice(ctk.CTkOptionMenu):
     """Список, де видно зрозумілу назву, а зберігається значення з config.toml."""
 
-    def __init__(self, master, options: Mapping[str, Any], value: Any) -> None:
-        super().__init__(master, width=230, dynamic_resizing=False)
+    def __init__(self, master, options: Mapping[str, Any], value: Any, command=None) -> None:
+        super().__init__(master, width=230, dynamic_resizing=False, command=command)
         self.set_options(options, value)
 
     def set_options(self, options: Mapping[str, Any], value: Any) -> None:
@@ -149,27 +191,27 @@ class HotkeyButton(ctk.CTkButton):
         self.configure(text=hotkey_title(self._value))
 
 
-class Pairs(ctk.CTkFrame):
-    """Редагований список рядків із двох полів: програми або вимова назв."""
+class Rows(ctk.CTkFrame):
+    """Редагований список рядків: програми або вимова назв. Шлях завжди в другому полі."""
 
     def __init__(
-        self, master, hints: tuple[str, str], widths: tuple[int, int], browse=False
+        self, master, hints: tuple[str, ...], widths: tuple[int, ...], browse=False
     ) -> None:
         super().__init__(master, fg_color="transparent")
         self._hints, self._widths, self._browse = hints, widths, browse
-        self._rows: list[tuple[ctk.CTkFrame, str, ctk.CTkEntry, ctk.CTkEntry]] = []
+        self._rows: list[tuple[ctk.CTkFrame, str, list[ctk.CTkEntry]]] = []
 
-    def add(self, first: str = "", second: str = "", key: str = "") -> None:
+    def add(self, *texts: str, key: str = "") -> None:
         row = ctk.CTkFrame(self, fg_color="transparent")
         row.pack(fill="x", pady=3)
         entries = []
-        for hint, width, text in zip(self._hints, self._widths, (first, second), strict=True):
+        for hint, width, text in itertools.zip_longest(self._hints, self._widths, texts):
             entry = ctk.CTkEntry(row, width=width, placeholder_text=hint)
             if text:
                 entry.insert(0, text)
             entry.pack(side="left", padx=(0, 8))
             entries.append(entry)
-        item = (row, key, *entries)
+        item = (row, key, entries)
         if self._browse:
             ctk.CTkButton(
                 row, text="Огляд…", width=70, command=lambda: self._pick(entries[1])
@@ -185,12 +227,12 @@ class Pairs(ctk.CTkFrame):
         ).pack(side="left")
         self._rows.append(item)
 
-    def rows(self) -> list[tuple[str, str, str]]:
-        """(ключ, перше поле, друге поле) без порожніх рядків."""
+    def rows(self) -> list[tuple[str, ...]]:
+        """(ключ, поля...) без порожніх рядків."""
         rows = [
-            (key, first.get().strip(), second.get().strip()) for _, key, first, second in self._rows
+            (key, *(entry.get().strip() for entry in entries)) for _, key, entries in self._rows
         ]
-        return [row for row in rows if row[1] or row[2]]
+        return [row for row in rows if any(row[1:])]
 
     def _remove(self, item) -> None:
         self._rows.remove(item)
@@ -217,8 +259,8 @@ class Panel(ctk.CTk):
     def __init__(self, path: Path, config: Config) -> None:
         super().__init__()
         self.title("Налаштування Jarvis")
-        self.geometry("860x640")
-        self.minsize(820, 480)
+        self.geometry("900x700")
+        self.minsize(860, 520)
         self.protocol("WM_DELETE_WINDOW", self._close)
         self.bind_all("<Control-KeyPress>", _shortcut_in_any_layout, add=True)
 
@@ -226,37 +268,85 @@ class Panel(ctk.CTk):
         self._results: queue.Queue[Callable[[], None]] = queue.Queue()
         self._pages: dict[str, ctk.CTkScrollableFrame] = {}
         self._buttons: dict[str, ctk.CTkButton] = {}
-        self._speaker: tuple[TTSConfig, Any] | None = None
+        self._speaker: tuple[tuple[TTSConfig, str], Any] | None = None
         self._stop_speaking = threading.Event()
 
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
+        self._footer()
+        _apply_theme(config.ui.theme, config.ui.scale)
+        self._config = config
+        self._saved: dict[str, Any] = {}
+        # Усе з відновленої копії або типових значень, доки його не збережено.
+        self._draft: dict[str, Any] = {}
         self._sidebar = ctk.CTkFrame(self, width=180, corner_radius=0)
         self._sidebar.grid(row=0, column=0, rowspan=2, sticky="ns")
         ctk.CTkLabel(self._sidebar, text="Jarvis", font=ctk.CTkFont(size=22, weight="bold")).pack(
             anchor="w", padx=20, pady=(20, 16)
         )
-        self._voice_page(config)
-        self._speech_page(config)
-        self._apps_page(config)
-        self._data_page(config)
-        self._model_page(config)
-        self._sites_page(config)
-        self._footer()
-        self.show("Голос")
-
-        self._saved = self.collect()
-        self._load_models(config)
+        for title in _PAGES:
+            self._buttons[title] = self._page_button(title)
+        self.show(next(iter(_PAGES)))
         self._poll()
 
+    def _open_page(self, title: str) -> None:
+        """Будує сторінку, коли її відкривають уперше: так вікно з'являється одразу."""
+        build, values = _PAGES[title]
+        build(self, self._config)
+        if not self._draft:
+            # Значення саме з полів: повзунок міг округлити число з config.toml.
+            self._saved |= values(self)
+
     # Сторінки
+
+    def _character_page(self, config: Config) -> None:
+        page = self._page("Характер")
+        self._name = ctk.CTkEntry(
+            self._row(page, "Ваше ім'я", "Як Jarvis звертатиметься до вас."),
+            width=230,
+            placeholder_text="Не вказано",
+        )
+        if config.assistant.name:
+            self._name.insert(0, config.assistant.name)
+        self._formal = Choice(self._row(page, "Звертання"), FORMS, config.assistant.formal)
+        self._length = Choice(
+            self._row(page, "Відповіді", "Докладні довше озвучувати."),
+            LENGTHS,
+            config.assistant.length,
+        )
+        for widget in (self._name, self._formal, self._length):
+            widget.pack()
+        card = self._card(
+            page,
+            "Власні правила",
+            "Напишіть звичайними словами, як Jarvis має поводитися. "
+            "Наприклад: «Жартуй» або «Я живу у Львові». Довгі правила можуть плутати модель.",
+        )
+        self._instructions = self._textbox(card, config.assistant.instructions, 150)
 
     def _voice_page(self, config: Config) -> None:
         page = self._page("Голос")
         self._hotkey = HotkeyButton(
-            self._row(page, "Клавіші для розмови", "Утримуйте їх, поки говорите."),
+            self._row(page, "Клавіші для розмови", "Клацніть і натисніть нову комбінацію."),
             config.voice.hotkey,
             lambda text: self._say(text, error=True),
+        )
+        self._mode = Choice(
+            self._row(page, "Як говорити", "Утримувати клавіші або натиснути до і після фрази."),
+            HOTKEY_MODES,
+            config.voice.mode,
+        )
+        self._max_seconds = Slider(
+            self._row(page, "Найдовша фраза", "Після цього запис зупиняється сам."),
+            5,
+            120,
+            5,
+            config.voice.max_seconds,
+            "{:.0f} с".format,
+        )
+        self._speak = self._switch(
+            self._row(page, "Озвучувати відповіді", "Вимкніть, щоб лише читати їх на екрані."),
+            config.voice.speak,
         )
         self._voice = Choice(
             self._row(page, "Голос", "Новий голос один раз завантажиться з інтернету."),
@@ -281,13 +371,40 @@ class Panel(ctk.CTk):
             width=230,
             command=self._listen,
         )
-        for widget in (self._hotkey, self._voice, self._speed, self._volume, self._preview):
+        self._speakers = Choice(self._row(page, "Динаміки"), DEFAULT_DEVICE, config.voice.speakers)
+        self._microphone = Choice(
+            self._row(page, "Мікрофон"), DEFAULT_DEVICE, config.voice.microphone
+        )
+        self._record = ctk.CTkButton(
+            self._row(
+                page,
+                "Перевірка мікрофона",
+                f"Запише {RECORD_SECONDS} секунди й одразу відтворить. Запис не зберігається.",
+            ),
+            text="Записати",
+            width=230,
+            command=self._test_microphone,
+        )
+        for widget in (
+            self._hotkey,
+            self._mode,
+            self._max_seconds,
+            self._speak,
+            self._voice,
+            self._speed,
+            self._volume,
+            self._preview,
+            self._speakers,
+            self._microphone,
+            self._record,
+        ):
             widget.pack()
+        self._load_devices()
 
         card = self._card(
             page, "Вимова назв", "Як читати іноземні слова. Решту Jarvis читає по літерах."
         )
-        self._pronounce = Pairs(card, ("Як пишеться", "Як вимовляти"), (230, 230))
+        self._pronounce = Rows(card, ("Як пишеться", "Як вимовляти"), (230, 230))
         for name, spoken in config.tts.pronounce.items():
             self._pronounce.add(name, spoken)
         self._pronounce.pack(fill="x", padx=16)
@@ -299,7 +416,8 @@ class Panel(ctk.CTk):
             self._row(
                 page,
                 "Модель",
-                "Українська точніша для звичайної мови, Whisper можна підказати свої слова.",
+                "Українська точніша для звичайної мови, але решта параметрів сторінки не для неї. "
+                "Whisper можна підказати свої слова.",
             ),
             SPEECH_MODELS,
             config.stt.model,
@@ -313,9 +431,25 @@ class Panel(ctk.CTk):
             DEVICES,
             config.stt.device,
         )
-        self._stt_model.pack()
-        self._device.pack()
-        self._compute_type = (config.stt.device, config.stt.compute_type)
+        self._precision = Choice(
+            self._row(page, "Точність обчислень", "Вища займає більше пам'яті."),
+            PRECISIONS,
+            config.stt.compute_type,
+        )
+        self._device.configure(command=self._match_precision)
+        self._language = Choice(self._row(page, "Мова команд"), LANGUAGES, config.stt.language)
+        self._beam = Slider(
+            self._row(
+                page, "Ретельність", "Скільки варіантів фрази порівнювати. Більше повільніше."
+            ),
+            1,
+            10,
+            1,
+            config.stt.beam_size,
+            "{:.0f}".format,
+        )
+        for widget in (self._stt_model, self._device, self._precision, self._language, self._beam):
+            widget.pack()
         card = self._card(
             page,
             "Приклади ваших команд",
@@ -323,28 +457,55 @@ class Panel(ctk.CTk):
         )
         self._prompt = self._textbox(card, config.stt.prompt, 150)
 
+    def _tools_page(self, config: Config) -> None:
+        page = self._page("Уміння")
+        ctk.CTkLabel(
+            page,
+            text="«Питати» означає, що Jarvis щоразу попросить дозволу. "
+            "Вимкнених умінь модель не бачить.",
+            text_color=MUTED,
+        ).pack(anchor="w", padx=8, pady=(0, 6))
+        self._tools: dict[str, ctk.CTkSegmentedButton] = {}
+        tools = _known_tools(config)
+        # Такі функції питають завжди; ті, що вирішують за аргументами, можна й дозволити.
+        self._dangerous = {tool.name for tool in tools if tool.dangerous is True}
+        for tool in sorted(tools, key=lambda tool: tool.title or tool.name):
+            hint = ""
+            if tool.name in self._dangerous:
+                hint = "Завжди з підтвердженням."
+            elif tool.dangerous:
+                hint = "Небезпечні дії завжди з підтвердженням."
+            switch = ctk.CTkSegmentedButton(
+                self._row(page, tool.title or tool.name, hint),
+                values=[ASK, OFF] if tool.name in self._dangerous else [ALLOW, ASK, OFF],
+            )
+            if tool.name in config.tools.off:
+                switch.set(OFF)
+            else:
+                asks = tool.name in self._dangerous or tool.name in config.tools.ask
+                switch.set(ASK if asks else ALLOW)
+            switch.pack()
+            self._tools[tool.name] = switch
+
     def _apps_page(self, config: Config) -> None:
         page = self._page("Програми")
-        self._start_menu = ctk.CTkSwitch(
+        self._start_menu = self._switch(
             self._row(
                 page,
                 "Програми й ігри з меню «Пуск»",
                 "Якщо вимкнути, Jarvis відкриватиме лише те, що є в списку нижче.",
             ),
-            text="",
-            width=48,
+            config.programs.start_menu,
         )
-        if config.programs.start_menu:
-            self._start_menu.select()
         self._start_menu.pack()
         card = self._card(
             page,
             "Власний список",
             "Програми, яких немає в меню «Пуск», або з іншим шляхом. Цей список важливіший.",
         )
-        self._apps = Pairs(card, ("Назва", "Шлях до .exe"), (170, 250), browse=True)
+        self._apps = Rows(card, ("Назва", "Шлях до .exe", "Аргументи"), (150, 220, 90), browse=True)
         for key, app in config.apps.items():
-            self._apps.add(app.title, app.path, key)
+            self._apps.add(app.title, app.path, join_arguments(app.args), key=key)
         self._apps.pack(fill="x", padx=16)
         self._add_button(card, "Додати програму", self._add_app)
 
@@ -372,13 +533,10 @@ class Panel(ctk.CTk):
             {},
             config.llm.model,
         )
-        self._think = ctk.CTkSwitch(
+        self._think = self._switch(
             self._row(page, "Роздуми", "Відповіді точніші, але значно повільніші."),
-            text="",
-            width=48,
+            config.llm.think,
         )
-        if config.llm.think:
-            self._think.select()
         self._temperature = Slider(
             self._row(
                 page, "Різноманітність відповідей", "Менше значення дає стабільніший вибір дій."
@@ -389,17 +547,9 @@ class Panel(ctk.CTk):
             config.llm.temperature,
             "{:.2f}".format,
         )
-        self._history = Slider(
-            self._row(page, "Пам'ять розмови", "Скільки останніх запитів Jarvis враховує."),
-            0,
-            20,
-            1,
-            config.memory.history_exchanges,
-            "{:.0f}".format,
-        )
         self._context = Choice(
             self._row(page, "Розмір контексту", "Більший займає більше відеопам'яті."),
-            {str(size): size for size in (4096, 8192, 16384, 32768)},
+            {str(size): size for size in (8192, 16384, 32768)},
             config.llm.context,
         )
         self._llm_timeout = Slider(
@@ -410,15 +560,46 @@ class Panel(ctk.CTk):
             config.llm.timeout_seconds,
             "{:.0f} с".format,
         )
+        self._max_tokens = Choice(
+            self._row(page, "Найдовша відповідь", "Довшу модель обірве на півслові."),
+            ANSWER_LIMITS,
+            config.llm.max_tokens,
+        )
+        self._keep_alive = Choice(
+            self._row(
+                page, "Тримати модель у пам'яті", "Потім відеопам'ять звільниться, напр. для ігор."
+            ),
+            KEEP_ALIVE,
+            config.llm.keep_alive_minutes,
+        )
+        self._host = ctk.CTkEntry(
+            self._row(page, "Адреса Ollama", "Змінюйте, лише якщо Ollama на іншому ПК."), width=230
+        )
+        self._host.insert(0, config.llm.host)
         for widget in (
             self._llm_model,
             self._think,
             self._temperature,
-            self._history,
             self._context,
             self._llm_timeout,
+            self._max_tokens,
+            self._keep_alive,
+            self._host,
         ):
             widget.pack()
+        self._load_models(config.llm)
+
+        card = self._card(
+            page,
+            "Завантажити іншу модель",
+            "Назва з ollama.com/library, наприклад qwen3.5:2b. Моделі займають кілька гігабайтів.",
+        )
+        line = ctk.CTkFrame(card, fg_color="transparent")
+        line.pack(anchor="w", padx=16, pady=(0, 16))
+        self._new_model = ctk.CTkEntry(line, width=230, placeholder_text="Назва моделі")
+        self._new_model.pack(side="left", padx=(0, 8))
+        self._pull = ctk.CTkButton(line, text="Завантажити", width=150, command=self._pull_model)
+        self._pull.pack(side="left")
 
     def _sites_page(self, config: Config) -> None:
         page = self._page("Сайти")
@@ -439,13 +620,108 @@ class Panel(ctk.CTk):
         )
         self._local = self._textbox(card, "\n".join(config.web.allow_local), 120)
 
+    def _memory_page(self, config: Config) -> None:
+        page = self._page("Пам'ять")
+        self._history = Slider(
+            self._row(page, "Пам'ять розмови", "Скільки останніх запитів Jarvis враховує."),
+            0,
+            20,
+            1,
+            config.memory.history_exchanges,
+            "{:.0f}".format,
+        )
+        self._keep_days = Choice(
+            self._row(page, "Зберігати історію", "Старіше видаляється під час запуску Jarvis."),
+            KEEP_DAYS,
+            config.memory.keep_days,
+        )
+        delete = self._button(
+            self._row(
+                page, "Видалити історію", "Розмови й журнал. Нотатки й нагадування лишаться."
+            ),
+            "Видалити…",
+            self._delete_history,
+        )
+        for widget in (self._history, self._keep_days, delete):
+            widget.pack()
+        card = self._card(page, "Журнал дій", "Що Jarvis робив останнім часом.")
+        self._journal = self._textbox(card, "", 260)
+        self._show_journal()
+
+    def _system_page(self, config: Config) -> None:
+        page = self._page("Система")
+        slot = self._row(
+            page, "Запускати разом із Windows", "Jarvis чекатиме біля годинника. Діє одразу."
+        )
+        self._autostart = self._switch(
+            slot, autostart.available() and autostart.enabled(self._path), self._toggle_autostart
+        )
+        self._widget_mode = Choice(
+            self._row(page, "Віджет на екрані", "Показує, що Jarvis слухає, думає чи відповідає."),
+            WIDGET_MODES,
+            config.widget.show,
+        )
+        self._theme = Choice(
+            self._row(page, "Тема вікна"), THEMES, config.ui.theme, self._preview_theme
+        )
+        self._scale = Choice(
+            self._row(page, "Розмір тексту й кнопок"), SCALES, config.ui.scale, self._preview_theme
+        )
+        buttons = (
+            self._button(
+                self._row(page, "Файл налаштувань", "Тут є все, навіть чого немає у вікні."),
+                "Відкрити config.toml",
+                lambda: self._open("notepad.exe", self._path),
+            ),
+            self._button(
+                self._row(page, "Дані Jarvis", "Історія та завантажені голоси."),
+                "Відкрити папку",
+                lambda: self._open("explorer.exe", config.memory.path.parent),
+            ),
+            self._button(
+                self._row(page, "Резервна копія", "Збережені налаштування одним файлом."),
+                "Зберегти копію…",
+                self._export,
+            ),
+            self._button(
+                self._row(page, "Відновити з копії", "Заповнить вікно, далі натисніть «Зберегти»."),
+                "Вибрати файл…",
+                self._import,
+            ),
+            self._button(
+                self._row(
+                    page,
+                    "Типові значення",
+                    "Програми, вимова й вибрані моделі лишаться. Далі натисніть «Зберегти».",
+                ),
+                "Повернути типові",
+                self._reset,
+            ),
+        )
+        for widget in (self._autostart, self._widget_mode, self._theme, self._scale, *buttons):
+            widget.pack()
+
     # Складники сторінок
+
+    def _switch(self, slot, value: bool, command=None) -> ctk.CTkSwitch:
+        switch = ctk.CTkSwitch(slot, text="", width=48)
+        if value:
+            switch.select()
+        switch.configure(command=command)
+        return switch
+
+    def _button(self, slot, text: str, command: Callable[[], None]) -> ctk.CTkButton:
+        return ctk.CTkButton(slot, text=text, width=230, command=command)
 
     def _page(self, title: str) -> ctk.CTkScrollableFrame:
         page = ctk.CTkScrollableFrame(self, fg_color="transparent", corner_radius=0)
         ctk.CTkLabel(page, text=title, font=ctk.CTkFont(size=20, weight="bold")).pack(
             anchor="w", padx=8, pady=(12, 8)
         )
+        self._pages[title] = page
+        return page
+
+    def _page_button(self, title: str) -> ctk.CTkButton:
         button = ctk.CTkButton(
             self._sidebar,
             text=title,
@@ -457,18 +733,18 @@ class Panel(ctk.CTk):
             command=lambda: self.show(title),
         )
         button.pack(padx=10, pady=2)
-        self._pages[title], self._buttons[title] = page, button
-        return page
+        return button
 
     def show(self, title: str) -> None:
+        if title not in self._pages:
+            self._open_page(title)
         for name, page in self._pages.items():
             if name == title:
                 page.grid(row=0, column=1, sticky="nsew", padx=(12, 4))
             else:
                 page.grid_forget()
-            self._buttons[name].configure(
-                fg_color=("gray75", "gray30") if name == title else "transparent"
-            )
+        for name, button in self._buttons.items():
+            button.configure(fg_color=("gray75", "gray30") if name == title else "transparent")
 
     def _row(self, page, title: str, hint: str = "") -> ctk.CTkFrame:
         """Картка з назвою ліворуч; повертає місце праворуч для поля керування."""
@@ -535,29 +811,31 @@ class Panel(ctk.CTk):
     # Дії
 
     def collect(self) -> dict[str, Any]:
-        """Поточні значення полів у будові config.toml."""
+        """Значення відкритих сторінок у будові config.toml; решта сторінок не змінювалася."""
+        values = dict(self._draft)
+        for title in self._pages:
+            values |= _PAGES[title][1](self)
+        return values
+
+    def _character_values(self) -> dict[str, Any]:
         return {
-            "llm": {
-                "model": self._llm_model.value(),
-                "context": self._context.value(),
-                "think": bool(self._think.get()),
-                "temperature": self._temperature.value(),
-                "timeout_seconds": self._llm_timeout.value(),
+            "assistant": {
+                "name": self._name.get().strip(),
+                "formal": self._formal.value(),
+                "length": self._length.value(),
+                "instructions": self._instructions.get("1.0", "end").strip(),
             },
-            "memory": {"history_exchanges": self._history.value()},
-            "web": {
-                "timeout_seconds": self._web_timeout.value(),
-                "allow_local": local_addresses(self._local.get("1.0", "end")),
-            },
-            "programs": {"start_menu": bool(self._start_menu.get())},
-            "files": {"folders": self._collect_folders()},
-            "weather": {"city": self._collect_city()},
-            "voice": {"hotkey": self._hotkey.value()},
-            "stt": {
-                "model": self._stt_model.value(),
-                "device": self._device.value(),
-                "compute_type": self._compute(),
-                "prompt": self._prompt.get("1.0", "end").strip(),
+        }
+
+    def _voice_values(self) -> dict[str, Any]:
+        return {
+            "voice": {
+                "hotkey": self._hotkey.value(),
+                "mode": self._mode.value(),
+                "max_seconds": self._max_seconds.value(),
+                "speak": bool(self._speak.get()),
+                "microphone": self._microphone.value(),
+                "speakers": self._speakers.value(),
             },
             "tts": {
                 "voice": self._voice.value(),
@@ -565,7 +843,35 @@ class Panel(ctk.CTk):
                 "volume": self._volume.value(),
                 "pronounce": self._collect_pronounce(),
             },
+        }
+
+    def _speech_values(self) -> dict[str, Any]:
+        return {
+            "stt": {
+                "model": self._stt_model.value(),
+                "device": self._device.value(),
+                "compute_type": self._precision.value(),
+                "language": self._language.value(),
+                "beam_size": self._beam.value(),
+                "prompt": self._prompt.get("1.0", "end").strip(),
+            },
+        }
+
+    def _tools_values(self) -> dict[str, Any]:
+        return {
+            "tools": self._collect_tools(),
+        }
+
+    def _apps_values(self) -> dict[str, Any]:
+        return {
             "apps": self._collect_apps(),
+            "programs": {"start_menu": bool(self._start_menu.get())},
+        }
+
+    def _data_values(self) -> dict[str, Any]:
+        return {
+            "files": {"folders": self._collect_folders()},
+            "weather": {"city": self._collect_city()},
         }
 
     def _collect_folders(self) -> list[str]:
@@ -581,11 +887,63 @@ class Panel(ctk.CTk):
             return city
         raise InvalidSettings("Погода й файли: укажіть місто.")
 
-    def _compute(self) -> str:
-        device, compute_type = self._compute_type
-        if self._device.value() == device:
-            return compute_type
-        return "int8" if self._device.value() == "cpu" else "int8_float32"
+    def _sites_values(self) -> dict[str, Any]:
+        return {
+            "web": {
+                "timeout_seconds": self._web_timeout.value(),
+                "allow_local": local_addresses(self._local.get("1.0", "end")),
+            },
+        }
+
+    def _model_values(self) -> dict[str, Any]:
+        return {
+            "llm": {
+                "model": self._llm_model.value(),
+                "context": self._context.value(),
+                "think": bool(self._think.get()),
+                "temperature": self._temperature.value(),
+                "timeout_seconds": self._llm_timeout.value(),
+                "max_tokens": self._max_tokens.value(),
+                "keep_alive_minutes": self._keep_alive.value(),
+                "host": self._collect_host(),
+            },
+        }
+
+    def _memory_values(self) -> dict[str, Any]:
+        return {
+            "memory": {
+                "history_exchanges": self._history.value(),
+                "keep_days": self._keep_days.value(),
+            },
+        }
+
+    def _system_values(self) -> dict[str, Any]:
+        return {
+            "ui": {"theme": self._theme.value(), "scale": self._scale.value()},
+            "widget": {"show": self._widget_mode.value()},
+        }
+
+    def _collect_host(self) -> str:
+        host = self._host.get().strip().rstrip("/")
+        if not host:
+            return LLMConfig.model_fields["host"].default
+        return host if "://" in host else f"http://{host}"
+
+    def _collect_tools(self) -> dict[str, list[str]]:
+        # Функції, яких у цій версії немає, лишаємо в config.toml як були.
+        unknown = {
+            name: [item for item in getattr(self._config.tools, name) if item not in self._tools]
+            for name in ("off", "ask")
+        }
+        chosen = {name: switch.get() for name, switch in self._tools.items()}
+        ask = [n for n, value in chosen.items() if value == ASK and n not in self._dangerous]
+        off = [n for n, value in chosen.items() if value == OFF]
+        return {"off": sorted(unknown["off"] + off), "ask": sorted(unknown["ask"] + ask)}
+
+    def _match_precision(self, _: str) -> None:
+        """float16 і int8_float32 на процесорі не працюють або не мають сенсу."""
+        value = "int8" if self._device.value() == "cpu" else "int8_float32"
+        self._precision.set_options(PRECISIONS, value)
 
     def _collect_pronounce(self) -> dict[str, str]:
         rows = self._pronounce.rows()
@@ -594,11 +952,11 @@ class Panel(ctk.CTk):
                 raise InvalidSettings(f"Вимова: заповніть обидва поля для «{name or spoken}».")
         return {name: spoken for _, name, spoken in rows}
 
-    def _collect_apps(self) -> dict[str, dict[str, str]]:
+    def _collect_apps(self) -> dict[str, dict[str, Any]]:
         rows = self._apps.rows()
-        apps: dict[str, dict[str, str]] = {}
-        taken = {key for key, _, _ in rows if key}
-        for key, title, path in rows:
+        apps: dict[str, dict[str, Any]] = {}
+        taken = {row[0] for row in rows if row[0]}
+        for key, title, path, arguments in rows:
             path = path.strip('"')
             if not (title and path):
                 raise InvalidSettings(f"Програми: заповніть назву й шлях для «{title or path}».")
@@ -606,6 +964,8 @@ class Panel(ctk.CTk):
                 key = app_key(path, taken)
                 taken.add(key)
             apps[key] = {"title": title, "path": path}
+            if arguments or (key in self._config.apps and self._config.apps[key].args):
+                apps[key]["args"] = split_arguments(arguments)
         return apps
 
     def save(self) -> bool:
@@ -618,10 +978,11 @@ class Panel(ctk.CTk):
         except (OSError, ValueError) as error:
             self._say(f"Не вдалося зберегти: {error}", error=True)
             return False
-        self._saved = values
+        self._saved, self._draft = self._saved | values, {}
+        self._config = load_config(self._path)
         missing = [
             app["title"]
-            for app in values["apps"].values()
+            for app in values.get("apps", {}).values()
             if not Path(os.path.expandvars(app["path"])).is_file()
         ]
         if missing:
@@ -652,13 +1013,14 @@ class Panel(ctk.CTk):
                 "volume": self._volume.value(),
             }
         )
+        speakers = self._speakers.value()
         self._preview.configure(state="disabled", text="Готую голос…")
 
         def work() -> None:
             from jarvis.speech.tts import TextToSpeech
 
-            if self._speaker is None or self._speaker[0] != config:
-                self._speaker = (config, TextToSpeech(config))
+            if self._speaker is None or self._speaker[0] != (config, speakers):
+                self._speaker = ((config, speakers), TextToSpeech(config, speakers))
             self._speaker[1].speak(SAMPLE, self._stop_speaking)
 
         def done(_, error: Exception | None) -> None:
@@ -668,11 +1030,199 @@ class Panel(ctk.CTk):
 
         self._background(work, done)
 
-    def _load_models(self, config: Config) -> None:
+    def _test_microphone(self) -> None:
+        microphone, speakers = self._microphone.value(), self._speakers.value()
+        self._record.configure(state="disabled", text="Говоріть…")
+
+        def work() -> float:
+            import numpy as np
+            import sounddevice
+
+            from jarvis.speech.devices import find
+            from jarvis.speech.stt import SAMPLE_RATE
+
+            audio = sounddevice.rec(
+                RECORD_SECONDS * SAMPLE_RATE,
+                samplerate=SAMPLE_RATE,
+                channels=1,
+                dtype="float32",
+                device=find(microphone, "input"),
+                blocking=True,
+            )
+            sounddevice.play(audio, SAMPLE_RATE, device=find(speakers, "output"), blocking=True)
+            return float(np.abs(audio).max())
+
+        def done(peak: float | None, error: Exception | None) -> None:
+            self._record.configure(state="normal", text="Записати")
+            if error:
+                self._say(f"Мікрофон недоступний: {error}", error=True)
+            elif peak < 0.01:
+                self._say("Тиша. Виберіть інший мікрофон або ввімкніть його у Windows.", error=True)
+            else:
+                self._say("Мікрофон працює.")
+
+        self._background(work, done)
+
+    def _load_devices(self) -> None:
+        def work() -> tuple[dict[str, str], dict[str, str]]:
+            from jarvis.speech.devices import names
+
+            return names("input"), names("output")
+
+        def done(
+            found: tuple[dict[str, str], dict[str, str]] | None, error: Exception | None
+        ) -> None:
+            for widget, devices in zip(
+                (self._microphone, self._speakers), found or ({}, {}), strict=True
+            ):
+                widget.set_options(DEFAULT_DEVICE | devices, widget.value())
+
+        self._background(work, done)
+
+    def _pull_model(self) -> None:
+        name, host = self._new_model.get().strip(), self._collect_host()
+        if not name:
+            self._say("Впишіть назву моделі.", error=True)
+            return
+        self._pull.configure(state="disabled", text="Завантажую…")
+
+        def report(text: str) -> None:
+            self._results.put(lambda: self._pull.configure(text=text))
+
+        def work() -> None:
+            import ollama
+
+            client = ollama.Client(host=host, trust_env=False)
+            shown = -1
+            for step in client.pull(name, stream=True):
+                percent = int(100 * (step.completed or 0) / step.total) if step.total else -1
+                if percent > shown or (percent >= 0 and percent < shown - 5):
+                    shown = percent
+                    report(f"Завантажую… {percent}%")
+
+        def done(_, error: Exception | None) -> None:
+            self._pull.configure(state="normal", text="Завантажити")
+            if error:
+                self._say(f"Не вдалося завантажити {name}: {error}", error=True)
+            else:
+                self._say(f"Модель {name} готова, її можна вибрати вгорі.")
+                self._load_models(self._config.llm.model_copy(update={"host": host}))
+
+        self._background(work, done)
+
+    def _show_journal(self) -> None:
+        titles = {tool.name: tool.title or tool.name for tool in _known_tools(self._config)}
+        statuses = {"ok": "виконано", "declined": "не дозволено", "rejected": "відхилено"}
+        lines = []
+        if self._config.memory.path.is_file():
+            memory = Memory(self._config.memory.path)
+            try:
+                for created, tool, status, result in memory.recent_tools(JOURNAL_LINES):
+                    time = datetime.fromisoformat(created).replace(tzinfo=UTC).astimezone()
+                    first = result.splitlines()[0] if result else ""
+                    state = statuses.get(status, "помилка")
+                    lines.append(f"{time:%d.%m %H:%M}  {titles.get(tool, tool)}, {state}: {first}")
+            finally:
+                memory.close()
+        self._journal.configure(state="normal")
+        self._journal.delete("1.0", "end")
+        self._journal.insert("1.0", "\n".join(lines) or "Поки порожньо.")
+        self._journal.configure(state="disabled")
+
+    def _delete_history(self) -> None:
+        question = "Видалити всі розмови й журнал дій? Скасувати це не можна."
+        if not messagebox.askyesno("Налаштування Jarvis", question, icon="warning", default="no"):
+            return
+        memory = Memory(self._config.memory.path)
+        try:
+            memory.delete()
+        finally:
+            memory.close()
+        self._show_journal()
+        self._say("Історію видалено.")
+
+    def _toggle_autostart(self) -> None:
+        try:
+            if not autostart.available():
+                raise OSError("доступно лише у Windows")
+            if self._autostart.get():
+                autostart.enable(self._path)
+                self._say("Jarvis запускатиметься після входу у Windows.")
+            else:
+                autostart.disable()
+                self._say("Автозапуск вимкнено.")
+        except OSError as error:
+            self._autostart.deselect()
+            self._say(f"Не вдалося змінити автозапуск: {error}", error=True)
+
+    def _preview_theme(self, _: str) -> None:
+        _apply_theme(self._theme.value(), self._scale.value())
+
+    def _open(self, program: str, path: Path) -> None:
+        try:
+            subprocess.Popen([program, str(path)])
+        except OSError as error:
+            self._say(f"Не вдалося відкрити: {error}", error=True)
+
+    def _export(self) -> None:
+        target = filedialog.asksaveasfilename(
+            title="Зберегти копію налаштувань",
+            initialfile="jarvis-config.toml",
+            defaultextension=".toml",
+            filetypes=[("Налаштування", "*.toml")],
+        )
+        if not target:
+            return
+        try:
+            shutil.copyfile(self._path, target)
+        except OSError as error:
+            self._say(f"Не вдалося зберегти копію: {error}", error=True)
+        else:
+            self._say("Копію збережено. Незбережених змін у ній немає.")
+
+    def _import(self) -> None:
+        source = filedialog.askopenfilename(
+            title="Копія налаштувань", filetypes=[("Налаштування", "*.toml")]
+        )
+        if not source:
+            return
+        try:
+            config = load_config(Path(source))
+        except (OSError, ValueError) as error:
+            self._say(f"Це не схоже на налаштування Jarvis: {error}", error=True)
+            return
+        self._fill(config)
+
+    def _reset(self) -> None:
+        try:
+            values = _dump(self._config)
+            for section, fields in self.collect().items():
+                values[section] = values[section] | fields if section != "apps" else fields
+            current = Config.model_validate(values)
+        except (InvalidSettings, ValueError) as error:
+            self._say(str(error), error=True)
+            return
+        self._fill(with_defaults(current))
+
+    def _fill(self, config: Config) -> None:
+        """Заповнює вікно значеннями config, нічого не зберігаючи."""
+        if not self._draft:
+            self._saved = _dump(load_config(self._path))
+        # Папки даних лишаються від цієї копії Jarvis.
+        config.memory.path, config.tts.folder = self._config.memory.path, self._config.tts.folder
+        for page in self._pages.values():
+            page.destroy()
+        self._pages.clear()
+        self._config, self._draft = config, _dump(config)
+        _apply_theme(config.ui.theme, config.ui.scale)
+        self.show("Система")
+        self._say("Заповнено. Натисніть «Зберегти», щоб застосувати.")
+
+    def _load_models(self, config: LLMConfig) -> None:
         def work() -> list[str]:
             import ollama
 
-            client = ollama.Client(host=config.llm.host, timeout=5, trust_env=False)
+            client = ollama.Client(host=config.host, timeout=5, trust_env=False)
             return sorted(model.model for model in client.list().models if model.model)
 
         def done(models: list[str] | None, error: Exception | None) -> None:
@@ -690,10 +1240,16 @@ class Panel(ctk.CTk):
         def run() -> None:
             try:
                 result, error = work(), None
-            except Exception as caught:
-                log.warning("Помилка у фоні", exc_info=True)
+            except Exception as caught:  # noqa: BLE001 - записує finish
                 result, error = None, caught
-            self._results.put(lambda: done(result, error))
+            self._results.put(lambda: finish(result, error))
+
+        def finish(result: Any, error: Exception | None) -> None:
+            # Журнал пише потік вікна: інакше потік, що тримає журнал і прибирає
+            # об'єкти Tk, чекав би на вікно, а вікно чекало б на журнал.
+            if error:
+                log.warning("Помилка у фоні", exc_info=error)
+            done(result, error)
 
         threading.Thread(target=run, daemon=True).start()
 
@@ -716,6 +1272,37 @@ class Panel(ctk.CTk):
                 return
         self._stop_speaking.set()
         self.destroy()
+
+
+# Сторінки в порядку меню: як побудувати і як прочитати значення.
+_PAGES: dict[str, tuple[Callable[[Panel, Config], None], Callable[[Panel], dict[str, Any]]]] = {
+    "Характер": (Panel._character_page, Panel._character_values),
+    "Голос": (Panel._voice_page, Panel._voice_values),
+    "Розпізнавання": (Panel._speech_page, Panel._speech_values),
+    "Уміння": (Panel._tools_page, Panel._tools_values),
+    "Програми": (Panel._apps_page, Panel._apps_values),
+    "Погода й файли": (Panel._data_page, Panel._data_values),
+    "Сайти": (Panel._sites_page, Panel._sites_values),
+    "Мовна модель": (Panel._model_page, Panel._model_values),
+    "Пам'ять": (Panel._memory_page, Panel._memory_values),
+    "Система": (Panel._system_page, Panel._system_values),
+}
+
+
+def _known_tools(config: Config) -> list[Tool]:
+    """Опис усіх функцій. База нагадувань для цього не потрібна."""
+    return all_tools(config, Store(":memory:"))
+
+
+def _dump(config: Config) -> dict[str, Any]:
+    """Усі значення, крім папок: їх вікно не змінює."""
+    return config.model_dump(exclude={"memory": {"path"}, "tts": {"folder"}}, exclude_none=True)
+
+
+def _apply_theme(theme: str, scale: float) -> None:
+    ctk.set_appearance_mode(theme)
+    ctk.set_widget_scaling(scale)
+    ctk.set_window_scaling(scale)
 
 
 def _shortcut_in_any_layout(event) -> None:

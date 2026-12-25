@@ -24,6 +24,7 @@ namespace JarvisSetup
         const string UvSha256 = "4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f";
         // Точна версія, щоб на кожному ПК було те саме, що перевірено.
         const string PythonVersion = "3.14";
+        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis";
         const string SetupName = "JarvisSetup.exe";
 
@@ -258,6 +259,17 @@ namespace JarvisSetup
             }
         }
 
+        /// <summary>Автозапуск вмикають у вікні налаштувань. Запис іншої копії Jarvis не чіпаємо.</summary>
+        static void RemoveAutostart(string folder)
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(RunKey, true))
+            {
+                var command = key == null ? null : key.GetValue("Jarvis") as string;
+                if (command != null && command.IndexOf(folder + "\\", StringComparison.OrdinalIgnoreCase) >= 0)
+                    key.DeleteValue("Jarvis", false);
+            }
+        }
+
         static string MenuFolder
         {
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Jarvis"); }
@@ -324,6 +336,7 @@ namespace JarvisSetup
             if (Directory.Exists(MenuFolder)) Directory.Delete(MenuFolder, true);
             File.Delete(DesktopShortcut);
             Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
+            RemoveAutostart(folder);
         }
     }
 }

@@ -28,8 +28,14 @@ async def _main(config: Config, voice: bool, view: View | None = None) -> None:
     await llm.check()
     memory, store = Memory(config.memory.path), Store(config.memory.path)
     try:
+        if config.memory.keep_days:
+            memory.delete(config.memory.keep_days)
         assistant = Assistant(
-            llm, Executor(build_tools(config, store)), memory, config.memory.history_exchanges
+            llm,
+            Executor(build_tools(config, store)),
+            memory,
+            config.memory.history_exchanges,
+            config.assistant,
         )
         if voice:
             await run_voice(assistant, config, store, view)
