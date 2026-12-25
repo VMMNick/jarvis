@@ -20,8 +20,11 @@ PAYLOAD = [
     "README.md",
     "settings.cmd",
     "installer/constraints.txt",
-    *(path.relative_to(ROOT).as_posix() for path in sorted((ROOT / "jarvis").rglob("*.py"))),
-    *(path.relative_to(ROOT).as_posix() for path in sorted((ROOT / "jarvis").rglob("*.toml"))),
+    *(
+        path.relative_to(ROOT).as_posix()
+        for path in sorted((ROOT / "jarvis").rglob("*"))
+        if path.suffix in {".py", ".toml", ".xz"}
+    ),
 ]
 REFERENCES = [
     "System.Core",
