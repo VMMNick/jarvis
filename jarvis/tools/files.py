@@ -92,8 +92,7 @@ def find_files_tool(folders: list[Path]) -> Tool:
     return Tool(
         name="find_files",
         title="Шукати файли",
-        description="Шукає файли на комп'ютері за назвою і показує, де вони лежать. "
-        "Нічого не відкриває.",
+        description="Шукає, де лежать файли з такою назвою. Якщо просять відкрити, потрібен open_file.",
         args=FindFilesArgs,
         run=run,
     )

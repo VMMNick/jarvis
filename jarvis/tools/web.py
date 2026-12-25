@@ -13,6 +13,7 @@ from pydantic import Field
 
 from jarvis.config import WebConfig
 from jarvis.executor import Tool, ToolArgs, ToolError
+from jarvis.text import similarity
 
 
 class CheckUrlArgs(ToolArgs):
@@ -64,8 +65,7 @@ def open_website_tool(config: WebConfig) -> Tool:
     async def run(args: OpenWebsiteArgs) -> str:
         url = _parse(args.url)
         await _reject_local(url, config.allow_local)
-        await _browse(str(url))
-        return f"Відкриваю {url.host.removeprefix('www.')}."
+        return await open_site(str(url))
 
     return Tool(
         name="open_website",
@@ -75,6 +75,32 @@ def open_website_tool(config: WebConfig) -> Tool:
         run=run,
         direct=True,
     )
+
+
+# Лише для випадку, коли модель просить відкрити сайт як програму.
+_SITES = {
+    "YouTube": "https://www.youtube.com",
+    "Ютуб": "https://www.youtube.com",
+    "Gmail": "https://mail.google.com",
+    "Google": "https://www.google.com",
+    "Google Drive": "https://drive.google.com",
+    "GitHub": "https://github.com",
+    "Facebook": "https://www.facebook.com",
+    "Instagram": "https://www.instagram.com",
+    "TikTok": "https://www.tiktok.com",
+    "Netflix": "https://www.netflix.com",
+    "Telegram": "https://web.telegram.org",
+    "ChatGPT": "https://chatgpt.com",
+}
+
+
+def known_site(name: str) -> str | None:
+    return next((url for title, url in _SITES.items() if similarity(name, title) >= 0.9), None)
+
+
+async def open_site(url: str) -> str:
+    await _browse(url)
+    return f"Відкриваю {httpx.URL(url).host.removeprefix('www.')}."
 
 
 _SEARCH = {

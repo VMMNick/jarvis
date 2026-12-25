@@ -15,6 +15,7 @@ from jarvis import windows
 from jarvis.config import AppConfig
 from jarvis.executor import Tool, ToolArgs, ToolError
 from jarvis.text import similarity
+from jarvis.tools.web import known_site, open_site
 
 ENOUGH = 0.8
 REFRESH_SECONDS = 300
@@ -148,7 +149,13 @@ class OpenAppArgs(ToolArgs):
 
 def open_app_tool(catalog: Catalog) -> Tool:
     async def run(args: OpenAppArgs) -> str:
-        program = await asyncio.to_thread(catalog.find, args.name)
+        try:
+            program = await asyncio.to_thread(catalog.find, args.name)
+        except ToolError:
+            # Модель інколи вважає програмою відомий сайт.
+            if site := known_site(args.name):
+                return await open_site(site)
+            raise
         title = short_title(program.title)
         try:
             await asyncio.to_thread(_start, program)
@@ -160,7 +167,7 @@ def open_app_tool(catalog: Catalog) -> Tool:
         name="open_app",
         title="Відкривати програми",
         description="Відкриває встановлену програму або гру, зокрема блокнот, браузер, провідник. "
-        "Не для сайтів, папок і файлів.",
+        "Не для сайтів (YouTube, Gmail), папок і файлів.",
         args=OpenAppArgs,
         run=run,
         direct=True,
