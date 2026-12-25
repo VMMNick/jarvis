@@ -24,6 +24,12 @@ _PHRASES = [
     (re.compile(r"\b([Нн])е за що\b"), r"\1е́ за що"),
     (re.compile(r"\b([Вв]) основному\b"), r"\1 осно́вному"),
 ]
+# «Що далі?»: односкладове слово, з якого починається запитання, теж наголошене.
+_ASKING = re.compile(
+    r"(?:^|[.!?…,])\W*(?:(?:а|і|й|то|ну)\s+)?(?:що|хто|де|як|чим|ким)(?=\s[^.!…]*\?|\?)",
+    re.IGNORECASE,
+)
+_LAST_VOWEL = re.compile(r"([оеяиОЕЯИ])(?=\w?$)")
 
 
 class Stress:
@@ -37,6 +43,7 @@ class Stress:
         text = re.sub("[’ʼ`]", "'", text)
         for phrase, marked in _PHRASES:
             text = phrase.sub(marked, text)
+        text = _ASKING.sub(lambda match: _LAST_VOWEL.sub(rf"\1{ACUTE}", match[0]), text)
         return _WORD.sub(lambda match: self._mark(match[0], _starts(text, match.start())), text)
 
     def knows(self, word: str) -> bool:
