@@ -25,9 +25,16 @@ _PROMPT = """\
 Зараз {now}."""
 
 
-def system_prompt(now: datetime | None = None) -> str:
+_SPOKEN = """
+
+Відповідь буде озвучено: скажи найважливіше одним або двома короткими реченнями, без списків. \
+Запит розпізнано з голосу, тому в ньому можливі помилки: зважай на схожі за звучанням слова."""
+
+
+def system_prompt(now: datetime | None = None, spoken: bool = False) -> str:
     now = now or datetime.now()
-    return _PROMPT.format(now=f"{_WEEKDAYS[now.weekday()]}, {now:%d.%m.%Y, %H:%M}")
+    prompt = _PROMPT.format(now=f"{_WEEKDAYS[now.weekday()]}, {now:%d.%m.%Y, %H:%M}")
+    return prompt + _SPOKEN if spoken else prompt
 
 
 class Assistant:
@@ -44,9 +51,9 @@ class Assistant:
         """Модель забуває попередню розмову; записи в базі лишаються."""
         self._context_start = self._memory.last_id()
 
-    async def ask(self, text: str, channel: str, confirm: Confirm) -> str:
+    async def ask(self, text: str, channel: str, confirm: Confirm, spoken: bool = False) -> str:
         context = [
-            {"role": "system", "content": system_prompt()},
+            {"role": "system", "content": system_prompt(spoken=spoken)},
             *self._memory.history(channel, self._history_exchanges, self._context_start),
         ]
         exchange: list[dict] = [{"role": "user", "content": text}]

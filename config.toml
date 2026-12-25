@@ -21,6 +21,42 @@ timeout_seconds = 10
 # наприклад "localhost:3000".
 allow_local = []
 
+[voice]
+# Утримуйте цю комбінацію, поки говорите. Приклади: "<ctrl>+<shift>+<space>", "<f9>".
+hotkey = "<ctrl>+<shift>+<space>"
+
+[stt]
+model = "turbo"
+language = "uk"
+# "cuda" для відеокарти NVIDIA, "cpu" для процесора (тоді compute_type = "int8").
+device = "cuda"
+compute_type = "int8_float32"
+
+[tts]
+voice = "uk_UA-tetiana-high"
+speed = 1.0
+volume = 1.0
+folder = "data/voices"
+
+# Як вимовляти іноземні назви. Решту латиниці Jarvis читає приблизно, по літерах.
+[tts.pronounce]
+"Visual Studio Code" = "візуал студіо код"
+"VS Code" = "ві ес код"
+"Cursor" = "курсор"
+"Google Chrome" = "гугл хром"
+"Chrome" = "хром"
+"Google" = "гугл"
+"GitHub" = "гітхаб"
+"Jarvis" = "джарвіс"
+"Windows" = "віндовс"
+"PowerShell" = "павершел"
+"NVIDIA" = "енвідіа"
+"GeForce" = "джифорс"
+"com" = "ком"
+"org" = "орг"
+"net" = "нет"
+"ua" = "юа"
+
 # Білий список програм. Jarvis може відкрити тільки те, що описано тут.
 # Шлях має бути повним і вести до .exe; %ЗМІННІ% Windows підставляються.
 [apps.vscode]

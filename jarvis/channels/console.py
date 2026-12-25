@@ -36,7 +36,7 @@ async def _read_line(prompt: str) -> str:
     return await line
 
 
-async def _confirm(tool: Tool, args: ToolArgs) -> bool:
+async def confirm(tool: Tool, args: ToolArgs) -> bool:
     print(f"\nJarvis хоче виконати небезпечну дію: {tool.name} {args.model_dump()}")
     answer = await _read_line("Дозволити? Введіть «так»: ")
     return answer.strip().lower() == "так"
@@ -58,7 +58,7 @@ async def run_console(assistant: Assistant) -> None:
             print("Почали нову розмову.\n")
             continue
         try:
-            answer = await assistant.ask(text, "console", _confirm)
+            answer = await assistant.ask(text, "console", confirm)
         except LLMError as error:
             answer = str(error)
         print(f"Jarvis: {answer}\n")

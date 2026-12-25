@@ -2,6 +2,7 @@
 
 import tomllib
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -30,6 +31,26 @@ class WebConfig(_Section):
     allow_local: list[str] = []
 
 
+class VoiceConfig(_Section):
+    hotkey: str = "<ctrl>+<shift>+<space>"
+
+
+class STTConfig(_Section):
+    model: str = "turbo"
+    language: str = "uk"
+    device: Literal["cuda", "cpu"] = "cuda"
+    compute_type: str = "int8_float32"
+
+
+class TTSConfig(_Section):
+    voice: str = "uk_UA-tetiana-high"
+    speaker: int | None = None
+    speed: float = Field(1.0, gt=0, le=3)
+    volume: float = Field(1.0, ge=0, le=1)
+    folder: Path = Path("data/voices")
+    pronounce: dict[str, str] = {}
+
+
 class AppConfig(_Section):
     title: str
     path: str
@@ -40,12 +61,17 @@ class Config(_Section):
     llm: LLMConfig
     memory: MemoryConfig = MemoryConfig()
     web: WebConfig = WebConfig()
+    voice: VoiceConfig = VoiceConfig()
+    stt: STTConfig = STTConfig()
+    tts: TTSConfig = TTSConfig()
     apps: dict[str, AppConfig] = {}
 
 
 def load_config(path: Path) -> Config:
     with path.open("rb") as file:
         config = Config.model_validate(tomllib.load(file))
-    # Відносний шлях до бази рахуємо від config.toml, а не від поточної папки.
-    config.memory.path = path.resolve().parent / config.memory.path
+    # Відносні шляхи рахуємо від config.toml, а не від поточної папки.
+    root = path.resolve().parent
+    config.memory.path = root / config.memory.path
+    config.tts.folder = root / config.tts.folder
     return config

@@ -1,4 +1,4 @@
-"""Запуск: python -m jarvis [--model НАЗВА] [--config ШЛЯХ]"""
+"""Запуск: python -m jarvis [--voice] [--model НАЗВА] [--config ШЛЯХ]"""
 
 import argparse
 import asyncio
@@ -11,6 +11,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from jarvis.channels.console import run_console
+from jarvis.channels.voice import run_voice
 from jarvis.config import Config, load_config
 from jarvis.core import Assistant
 from jarvis.executor import Executor
@@ -19,14 +20,18 @@ from jarvis.memory import Memory
 from jarvis.tools import build_tools
 
 
-async def _main(config: Config) -> None:
+async def _main(config: Config, voice: bool) -> None:
     llm = LLM(config.llm)
     await llm.check()
     memory = Memory(config.memory.path)
     try:
-        await run_console(
-            Assistant(llm, Executor(build_tools(config)), memory, config.memory.history_exchanges)
+        assistant = Assistant(
+            llm, Executor(build_tools(config)), memory, config.memory.history_exchanges
         )
+        if voice:
+            await run_voice(assistant, config)
+        else:
+            await run_console(assistant)
     finally:
         memory.close()
 
@@ -34,6 +39,7 @@ async def _main(config: Config) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="jarvis", description="Локальний помічник Jarvis")
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
+    parser.add_argument("--voice", action="store_true", help="голосовий режим")
     parser.add_argument("--model", help="інша модель Ollama замість указаної в config.toml")
     options = parser.parse_args()
     logging.basicConfig(level=logging.WARNING)
@@ -45,7 +51,7 @@ def main() -> int:
     if options.model:
         config.llm.model = options.model
     try:
-        asyncio.run(_main(config))
+        asyncio.run(_main(config, options.voice))
     except LLMError as error:
         print(error, file=sys.stderr)
         return 1
