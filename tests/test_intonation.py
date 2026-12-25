@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from jarvis.phrases import vary
-from jarvis.speech.intonation import nucleus, shape, stretch_pauses
+from jarvis.speech.intonation import clear_start, nucleus, shape, stretch_pauses
 
 
 @pytest.mark.parametrize(
@@ -52,6 +52,13 @@ def test_long_phrase_gets_a_breath_after_comma():
     durations = np.ones(len(phonemes), int)
     assert stretch_pauses(phonemes, durations)[phonemes.index(",") + 1] == 4
     assert stretch_pauses("a, d", np.ones(4, int)).tolist() == [1, 1, 1, 1]
+
+
+def test_first_sound_of_a_question_is_clear():
+    phonemes = "ˈʃt͡ʃɔ da?"
+    durations = np.array([0, 1, 1, 1, 5, 14, 1, 2, 3, 1])
+    assert clear_start(phonemes, durations).tolist() == [0, 3, 1, 1, 3, 6, 1, 2, 3, 1]
+    assert clear_start("da?", np.array([1, 2, 1])).tolist() == [1, 2, 1]
 
 
 def test_answers_do_not_repeat():

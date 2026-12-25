@@ -236,7 +236,7 @@ def test_usual_programs_are_those_opened_on_several_days(fake_ollama):
             )
     assert memory.usual_programs() == ["Chrome"]
     fake_ollama.say("Привіт!")
-    asyncio.run(assistant.ask("Привіт", "voice", no))
+    asyncio.run(assistant.ask("Що думаєш?", "voice", no))
     prompt = fake_ollama.requests[0]["messages"][0]["content"]
     assert "Найчастіше відкриває програми: Chrome\n" in prompt
 

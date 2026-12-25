@@ -127,15 +127,15 @@ def run_wake(channel, audio, before=None):
 
 
 def test_command_is_answered_without_the_greeting(fake_ollama):
-    channel, _, tts = make(fake_ollama, text="Гей, Джарвіс, привіт")
+    channel, _, tts = make(fake_ollama, text="Гей, Джарвіс, що думаєш")
     fake_ollama.say("Вітаю!")
     run_wake(channel, SPEECH)
     assert tts.spoken == ["Вітаю!"]
-    assert fake_ollama.requests[0]["messages"][-1]["content"] == "привіт"
+    assert fake_ollama.requests[0]["messages"][-1]["content"] == "що думаєш"
 
 
 @pytest.mark.parametrize(
-    ("audio", "text"), [(None, ""), (SPEECH, "Гей, сервіс, привіт"), (SPEECH, "Гей, Джарвіс")]
+    ("audio", "text"), [(None, ""), (SPEECH, "Гей, сервіс, що думаєш"), (SPEECH, "Гей, Джарвіс")]
 )
 def test_false_alarm_stays_silent(fake_ollama, audio, text):
     channel, _, tts = make(fake_ollama, text=text)
@@ -144,7 +144,7 @@ def test_false_alarm_stays_silent(fake_ollama, audio, text):
 
 
 def test_keys_win_over_the_greeting(fake_ollama):
-    channel, stt, tts = make(fake_ollama, text="привіт")
+    channel, stt, tts = make(fake_ollama, text="що думаєш")
     fake_ollama.say("Вітаю!")
 
     def press():

@@ -13,6 +13,7 @@ from jarvis.quick import Command, asks_time
 from jarvis.quick import understand as quick
 from jarvis.scenarios import NAME as SCENARIO
 from jarvis.scenarios import asks_to_stop, cannot_stop, find, find_stopped
+from jarvis.smalltalk import small_talk
 from jarvis.store import Store
 from jarvis.tools.calendar import NAME as CALENDAR
 from jarvis.tools.calendar import understand as asked_plans
@@ -49,6 +50,7 @@ _PROMPT = """\
 - Не згадуй функцій, параметрів, шляхів до файлів, кодів відповіді, адрес переспрямувань і назв процесів, якщо про них не питають.
 - Називай програми коротко: Chrome, а не «Програма Google Chrome успішно запущена».
 - На привітання, подяку, жарт чи скаргу відгукнися по-людськи й підтримай розмову.
+- Не згадуй дати, дня тижня й часу, якщо про них не питають.
 - Люди говорять уривками, з суржиком, зайвими словами й помилками. Здогадайся, чого хочуть, за змістом і попередньою розмовою.
 - Якщо справді незрозуміло, коротко перепитай про одне.
 
@@ -149,7 +151,8 @@ class Assistant:
         self._light = llm.config.light
         self._scenarios = scenarios or []
         self._about_user = about_user
-        self._character = describe(character or AssistantConfig())
+        self._manner = character or AssistantConfig()
+        self._character = describe(self._manner)
         self._llm = llm
         self._executor = executor
         self._memory = memory
@@ -179,6 +182,8 @@ class Assistant:
         if scenario := find_stopped(text, self._scenarios):
             return self._answer(text, cannot_stop(scenario), channel)
         if self._about_user and (answer := recall(text, self._about_user, self._memory)):
+            return self._answer(text, answer, channel)
+        if answer := small_talk(text, self._manner):
             return self._answer(text, answer, channel)
         if self._executor.has(SELECTION) and (request := understand(text)):
             arguments, certain = request.arguments, request.certain

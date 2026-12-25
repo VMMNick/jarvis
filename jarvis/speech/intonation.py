@@ -28,6 +28,7 @@ _CONTINUATION = 2.5
 _BEFORE_QUIETER = 0.6
 _LIVELY = 1.12  # ширша мелодика в окликах і запитаннях
 _VOICED = 40.0  # Гц: нижче модель позначає глухі звуки
+_SHCH, _SHCH_FRAMES = "ʃt͡ʃ", (3, 1, 1, 3)
 _MIN_PAUSE = 5  # кадрів, коли кома ділить довге речення
 
 
@@ -64,6 +65,17 @@ def stretch_pauses(phonemes: str, durations: np.ndarray) -> np.ndarray:
             pause = durations[place] + durations[place + 1]
             durations[place + 1] += max(0, _MIN_PAUSE - pause)
         start = place + 1
+    return durations
+
+
+def clear_start(phonemes: str, durations: np.ndarray) -> np.ndarray:
+    """Рівно ділить «щ» на початку речення: інакше «Що» чути як «о» або «в»."""
+    place = phonemes.find(_SHCH)
+    if not 0 <= place <= 1 or len(durations) < place + 5:
+        return durations
+    durations = durations.copy()
+    durations[place : place + 4] = _SHCH_FRAMES
+    durations[place + 4] = np.clip(durations[place + 4], 4, 6)
     return durations
 
 

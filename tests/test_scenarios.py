@@ -192,7 +192,7 @@ def test_phrase_runs_without_the_model(fake_ollama, agree):
     assert memory.recent_tools(1)[0][1] == NAME
     # Розмова з такою історією йде далі звичайним шляхом.
     fake_ollama.say("Прошу.")
-    assert asyncio.run(assistant.ask("дякую", "voice", confirm)) == "Прошу."
+    assert asyncio.run(assistant.ask("дякую за це", "voice", confirm)) == "Прошу."
 
 
 def test_file_keeps_everything_else(tmp_path):

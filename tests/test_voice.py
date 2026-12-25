@@ -50,7 +50,7 @@ class FakeTTS:
             self.interrupted = stop.wait(5)
 
 
-def make(fake, seconds=1.0, text="привіт", tts=None):
+def make(fake, seconds=1.0, text="що думаєш", tts=None):
     assistant = Assistant(LLM(fake.config), Executor([]), Memory(":memory:"), 6)
     stt, tts = FakeSTT(text), tts or FakeTTS()
     return VoiceChannel(assistant, FakeMicrophone(seconds), stt, tts), stt, tts
@@ -74,10 +74,10 @@ def test_phrase_is_answered_aloud(fake_ollama, capsys):
     asyncio.run(scenario())
     assert tts.spoken == ["Вітаю!"]
     assert "озвучено" in fake_ollama.requests[0]["messages"][0]["content"]
-    assert "Ви: привіт" in capsys.readouterr().out
+    assert "Ви: що думаєш" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(("seconds", "text", "stt_calls"), [(0.1, "привіт", 0), (1.0, "", 1)])
+@pytest.mark.parametrize(("seconds", "text", "stt_calls"), [(0.1, "що думаєш", 0), (1.0, "", 1)])
 def test_short_press_and_silence_are_ignored(fake_ollama, seconds, text, stt_calls):
     channel, stt, tts = make(fake_ollama, seconds, text)
     asyncio.run(press_once(channel))
@@ -179,7 +179,7 @@ def test_view_follows_the_conversation(fake_ollama):
     assert seen == [
         ("LISTENING", ""),
         ("THINKING", ""),
-        ("THINKING", "привіт"),
+        ("THINKING", "що думаєш"),
         ("SPEAKING", "Вітаю!"),
         ("READY", ""),
     ]

@@ -376,7 +376,7 @@ def test_letters_never_reach_the_model_or_the_journal(fake_ollama):
     assert len(fake_ollama.requests) == 1
 
     fake_ollama.say("Прошу!")
-    asyncio.run(assistant.ask("Дякую", "voice", no))
+    asyncio.run(assistant.ask("Дякую за листи", "voice", no))
     sent = json.dumps(fake_ollama.requests, ensure_ascii=False)
     assert "Вимкни" not in sent
     assert PRIVATE in sent

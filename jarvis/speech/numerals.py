@@ -111,7 +111,7 @@ def cardinal(number: int, feminine: bool = False, genitive: bool = False) -> str
 
 
 def ordinal(number: int, ending: str) -> str:
-    """Порядковий числівник до 9999; ending: «а», «ій», «ої», «у», «ого»."""
+    """Порядковий числівник до 9999; ending: «а», «ій», «ої», «у», «ого», «ому»."""
     if number >= 100 and number % 100:
         return f"{cardinal(number - number % 100)} {ordinal(number % 100, ending)}"
     if 20 < number < 100 and number % 10:
@@ -122,7 +122,7 @@ def ordinal(number: int, ending: str) -> str:
         return cardinal(number)
     stem = _ORDINALS[number] if number < 20 else _ORDINAL_TENS[number // 10 - 2]
     if stem == "трет":
-        ending = {"а": "я", "ій": "ій", "ої": "ьої", "у": "ю", "ого": "ього"}[ending]
+        ending = {"а": "я", "ій": "ій", "ої": "ьої", "у": "ю", "ого": "ього", "ому": "ьому"}[ending]
     return stem + ending
 
 
@@ -198,6 +198,7 @@ def spell_numbers(text: str) -> str:
     text = re.sub(
         r"\b(\d{4})(?=\s+(?:року|р\.))", lambda m: ordinal(int(m[1]), "ого"), text
     ).replace(" р.", " року")
+    text = re.sub(r"\b(\d{4})(?=\s+році\b)", lambda m: ordinal(int(m[1]), "ому"), text)
     for pattern, forms, feminine in _SIGNS:
         text = re.sub(
             rf"{_NUMBER}\s*{pattern}",

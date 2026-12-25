@@ -7,6 +7,7 @@ _last: dict[tuple[str, ...], str] = {}
 
 def vary(*options: str) -> str:
     """Один із варіантів, але не той, що прозвучав минулого разу."""
-    chosen = random.choice([option for option in options if option != _last.get(options)])
+    fresh = [option for option in options if option != _last.get(options)]
+    chosen = random.choice(fresh or options)
     _last[options] = chosen
     return chosen

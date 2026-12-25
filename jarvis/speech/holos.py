@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from jarvis.speech.intonation import shape, stretch_pauses
+from jarvis.speech.intonation import clear_start, shape, stretch_pauses
 from jarvis.speech.ipa_uk import ipa
 from jarvis.speech.stress import Stress
 
@@ -99,7 +99,7 @@ class HolosVoice:
         )
         durations = durations[0]
         # Перший і останній знаки службові, у фонемах їх немає.
-        durations[1:-1] = stretch_pauses(phonemes, durations[1:-1])
+        durations[1:-1] = clear_start(phonemes, stretch_pauses(phonemes, durations[1:-1]))
         frames = np.repeat(np.arange(len(durations)), durations).astype(np.int64)
         pitch, energy = self._prosody.run(
             ["f0", "energy"],
