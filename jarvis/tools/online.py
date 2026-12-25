@@ -91,6 +91,7 @@ def weather_tool(config: WeatherConfig, fetch: Fetcher) -> Tool:
         description=f"Погода зараз і прогноз на сім днів. Без міста показує {config.city}.",
         args=WeatherArgs,
         run=run,
+        readable=lambda args: args.day != "week",
     )
 
 
@@ -179,6 +180,7 @@ def currency_tool(fetch: Fetcher) -> Tool:
         description="Офіційний курс валют НБУ й переведення суми з однієї валюти в іншу.",
         args=CurrencyArgs,
         run=run,
+        readable=True,
     )
 
 

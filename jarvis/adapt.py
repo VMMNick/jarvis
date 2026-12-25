@@ -11,7 +11,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import psutil
+
 from jarvis.settings import save
+
+_ENOUGH_MEMORY = 15 * 1024**3
 
 # Програми, які інсталятор додає до білого списку, якщо знайде їх. У групі береться перша
 # знайдена: два браузери плутали б модель у команді «відкрий браузер».
@@ -64,6 +68,7 @@ def adapt(
     model: str | None = None,
     stt_model: str | None = None,
     device: str | None = None,
+    light: bool = False,
     installed: Callable[[str], bool] = _installed,
 ) -> None:
     before = tomllib.loads(path.read_text("utf-8"))
@@ -77,8 +82,13 @@ def adapt(
         after.setdefault("stt", {})["device"] = device
         after["stt"]["compute_type"] = "int8" if device == "cpu" else "int8_float32"
         if device == "cpu":
-            # Перша відповідь читає опис усіх функцій: на слабкому процесорі це кілька хвилин.
             after["llm"]["timeout_seconds"] = max(after["llm"].get("timeout_seconds", 0), 600)
+    if light:
+        after["llm"]["light"] = True
+        # Після вивантаження модель знову читала б опис функцій кілька хвилин. Але якщо
+        # пам'яті обмаль, цілу добу її не займаємо.
+        enough = psutil.virtual_memory().total >= _ENOUGH_MEMORY
+        after["llm"]["keep_alive_minutes"] = 1440 if enough else 120
     save(path, before, after)
 
 
@@ -88,8 +98,9 @@ def main() -> None:
     parser.add_argument("--model")
     parser.add_argument("--stt-model")
     parser.add_argument("--device", choices=["cuda", "cpu"])
+    parser.add_argument("--light", action="store_true", help="режим для ПК без відеокарти")
     options = parser.parse_args()
-    adapt(options.config, options.model, options.stt_model, options.device)
+    adapt(options.config, options.model, options.stt_model, options.device, options.light)
 
 
 if __name__ == "__main__":

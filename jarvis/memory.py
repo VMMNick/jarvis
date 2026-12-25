@@ -46,6 +46,11 @@ class Memory:
     def last_id(self) -> int:
         return self._db.execute("SELECT coalesce(max(id), 0) FROM exchanges").fetchone()[0]
 
+    def count(self, channel: str, after_id: int = 0) -> int:
+        return self._db.execute(
+            "SELECT count(*) FROM exchanges WHERE channel = ? AND id > ?", (channel, after_id)
+        ).fetchone()[0]
+
     def history(self, channel: str, limit: int, after_id: int = 0) -> list[dict[str, Any]]:
         """Повідомлення останніх limit обмінів у порядку розмови."""
         rows = self._db.execute(

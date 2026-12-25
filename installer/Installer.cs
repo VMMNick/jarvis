@@ -66,7 +66,8 @@ namespace JarvisSetup
             // Налаштування, які користувач уже змінив, не чіпаємо.
             if (firstTime)
                 RunPython("-m jarvis.adapt --config \"" + Config + "\" --model " + plan.Model +
-                          " --stt-model " + plan.SpeechModel + " --device " + plan.SpeechDevice);
+                          " --stt-model " + plan.SpeechModel + " --device " + plan.SpeechDevice +
+                          (plan.Level == Level.Slow ? " --light" : ""));
 
             if (plan.InstallOllama)
             {

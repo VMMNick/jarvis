@@ -23,6 +23,8 @@ class LLMConfig(_Section):
     max_tokens: int = Field(0, ge=0)
     # Скільки хвилин після запиту модель лишається в пам'яті відеокарти.
     keep_alive_minutes: int = Field(30, ge=0)
+    # Для ПК без потужної відеокарти: див. jarvis/light.py.
+    light: bool = False
 
 
 class AssistantConfig(_Section):

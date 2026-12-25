@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from jarvis.config import Config, load_config
-from jarvis.core import system_prompt
+from jarvis.core import one_question
 from jarvis.evaluate import Case, judge
 from jarvis.executor import Executor
 from jarvis.llm import LLM, LLMError
@@ -24,13 +24,12 @@ async def check_model(config: Config) -> float:
     llm, executor = LLM(config.llm), Executor(build_tools(config))
     await llm.check()
     print(f"Завантажую {config.llm.model} у пам'ять...", flush=True)
+    if config.llm.light:
+        print("Модель уперше читає інструкції, це триває кілька хвилин...", flush=True)
 
     async def ask(text: str):
-        messages = [
-            {"role": "system", "content": system_prompt()},
-            {"role": "user", "content": text},
-        ]
-        return await llm.chat(messages, executor.schemas())
+        light = config.llm.light
+        return await llm.chat(one_question(text, light), executor.schemas(brief=light))
 
     # Перший запит завантажує модель, тому час міряємо на другому.
     await ask("Привіт")
@@ -40,6 +39,8 @@ async def check_model(config: Config) -> float:
     calls = [(call.function.name, dict(call.function.arguments)) for call in reply.tool_calls or []]
     problem = judge(Case(PHRASE, "system_info"), calls, executor)
     print(f"Мовна модель: відповідь за {seconds:.1f} с, {await placement(llm)}.")
+    if not config.llm.light and await llm.gpu_share() == 0:
+        print("Відеокарта не допомагає: увімкніть у налаштуваннях режим для слабкого ПК.")
     if problem:
         print(f"Увага: пробну команду модель зрозуміла неправильно ({problem}).")
     return seconds

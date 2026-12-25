@@ -820,6 +820,15 @@ class Panel(ctk.CTk):
             {},
             config.llm.model,
         )
+        self._light = self._switch(
+            self._row(
+                page,
+                "Режим для слабкого ПК",
+                "Якщо немає потужної відеокарти: прості команди без моделі, швидші відповіді. "
+                "Після запуску Jarvis кілька хвилин готується.",
+            ),
+            config.llm.light,
+        )
         self._think = self._switch(
             self._row(page, "Роздуми", "Відповіді точніші, але значно повільніші."),
             config.llm.think,
@@ -865,6 +874,7 @@ class Panel(ctk.CTk):
         self._host.insert(0, config.llm.host)
         for widget in (
             self._llm_model,
+            self._light,
             self._think,
             self._temperature,
             self._context,
@@ -1274,6 +1284,7 @@ class Panel(ctk.CTk):
         return {
             "llm": {
                 "model": self._llm_model.value(),
+                "light": bool(self._light.get()),
                 "context": self._context.value(),
                 "think": bool(self._think.get()),
                 "temperature": self._temperature.value(),

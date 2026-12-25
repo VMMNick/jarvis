@@ -1,5 +1,6 @@
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -35,11 +36,23 @@ def test_browser_from_the_config_is_kept():
     }
 
 
+@pytest.mark.parametrize(("memory", "minutes"), [(16, 1440), (8, 120)])
+def test_light_mode_keeps_the_model_loaded(path, monkeypatch, memory, minutes):
+    monkeypatch.setattr(
+        "psutil.virtual_memory", lambda: SimpleNamespace(total=(memory - 0.2) * 1024**3)
+    )
+    adapt(path, light=True, installed=having("notepad.exe"))
+    config = load_config(path)
+    assert config.llm.light
+    assert config.llm.keep_alive_minutes == minutes
+
+
 def test_models_for_a_pc_without_nvidia(path):
-    adapt(path, "qwen3.5:2b", "small", "cpu", having("notepad.exe"))
+    adapt(path, "qwen3.5:2b", "small", "cpu", installed=having("notepad.exe"))
     config = load_config(path)
     assert config.llm.model == "qwen3.5:2b"
     assert config.llm.timeout_seconds == 600
+    assert not config.llm.light
     assert (config.stt.model, config.stt.device, config.stt.compute_type) == (
         "small",
         "cpu",

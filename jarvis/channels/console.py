@@ -1,6 +1,7 @@
 """Текстовий чат у консолі."""
 
 import asyncio
+import logging
 import threading
 
 from jarvis.core import Assistant
@@ -8,6 +9,8 @@ from jarvis.executor import Tool, ToolArgs
 from jarvis.llm import LLMError
 from jarvis.reminders import watch
 from jarvis.store import Store
+
+log = logging.getLogger(__name__)
 
 _EXIT = {"/exit", "/вихід"}
 _NEW = {"/new", "/нова"}
@@ -48,12 +51,24 @@ async def _show(text: str) -> None:
     print(f"\nJarvis: {text}\nВи: ", end="", flush=True)
 
 
-async def run_console(assistant: Assistant, store: Store) -> None:
-    reminders = asyncio.create_task(watch(store, _show))
+async def prepare(assistant: Assistant, spoken: bool) -> None:
+    try:
+        await assistant.prepare(spoken)
+    except LLMError as error:
+        # Не біда: те саме прочитає перший запит, лише довше.
+        log.warning("Не вдалося підготувати модель: %s", error)
+
+
+async def run_console(assistant: Assistant, store: Store, light: bool = False) -> None:
+    tasks = [asyncio.create_task(watch(store, _show))]
+    if light:
+        tasks.append(asyncio.create_task(prepare(assistant, spoken=False)))
+        print("Прості команди працюють одразу, а до розмови Jarvis ще кілька хвилин готується.")
     try:
         await _talk(assistant)
     finally:
-        reminders.cancel()
+        for task in tasks:
+            task.cancel()
 
 
 async def _talk(assistant: Assistant) -> None:

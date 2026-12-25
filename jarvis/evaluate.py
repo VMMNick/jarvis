@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from jarvis.config import load_config
-from jarvis.core import system_prompt
+from jarvis.core import one_question
 from jarvis.executor import Executor, ToolError
 from jarvis.llm import LLM, LLMError
 from jarvis.text import similarity
@@ -22,6 +22,7 @@ from jarvis.tools import build_tools
 
 # Тут достатньо збігу частини: https:// в адресі або інші слова в тексті не є помилкою.
 _PARTIAL = {"url", "text", "query", "topic", "city", "sender"}
+_GREETING = {"role": "user", "content": "Привіт"}
 CASES = Path(__file__).with_name("commands.toml")
 
 
@@ -84,17 +85,15 @@ async def evaluate(llm: LLM, executor: Executor, cases: list[Case]) -> int:
     await llm.check()
     # Перший запит завантажує модель у пам'ять, тому в статистику часу він не входить.
     print(f"Завантажую {llm.config.model}...")
-    await llm.chat([{"role": "user", "content": "Привіт"}], [])
+    light = llm.config.light
+    schemas = executor.schemas(brief=light)
+    await llm.chat(
+        one_question("Привіт", light) if light else [_GREETING], schemas if light else []
+    )
     passed, times = 0, []
     for number, case in enumerate(cases, 1):
         started = time.perf_counter()
-        reply = await llm.chat(
-            [
-                {"role": "system", "content": system_prompt()},
-                {"role": "user", "content": case.text},
-            ],
-            executor.schemas(),
-        )
+        reply = await llm.chat(one_question(case.text, light), schemas)
         times.append(time.perf_counter() - started)
         calls = [
             (call.function.name, dict(call.function.arguments)) for call in reply.tool_calls or []

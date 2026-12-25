@@ -162,6 +162,9 @@ async def run_voice(assistant: Assistant, config, store: Store, view: View | Non
 
     view = view or ConsoleView()
     view.show(State.LOADING, "Завантажую розпізнавання й голос...")
+    preparing = (
+        asyncio.create_task(console.prepare(assistant, spoken=True)) if config.llm.light else None
+    )
     stt = await asyncio.to_thread(SpeechToText, config.stt, config.tts.pronounce)
     voice = config.voice
     tts = None
@@ -180,10 +183,14 @@ async def run_voice(assistant: Assistant, config, store: Store, view: View | Non
         how = f"Натисніть {shown}, говоріть, натисніть ще раз."
     else:
         how = f"Утримуйте {shown}, говоріть, відпустіть."
+    if preparing is not None and not preparing.done():
+        how += " Прості команди працюють одразу, а до розмови я ще кілька хвилин готуюся."
     view.started(channel, how)
     reminders = asyncio.create_task(watch(store, channel.announce))
     try:
         await channel.run()
     finally:
         reminders.cancel()
+        if preparing is not None:
+            preparing.cancel()
         listener.stop()

@@ -41,7 +41,7 @@ async def _main(config: Config, voice: bool, view: View | None = None) -> None:
         if voice:
             await run_voice(assistant, config, store, view)
         else:
-            await run_console(assistant, store)
+            await run_console(assistant, store, config.llm.light)
     finally:
         store.close()
         memory.close()

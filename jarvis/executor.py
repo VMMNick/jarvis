@@ -49,9 +49,15 @@ class Tool:
     private: bool = False
     # Коротка назва для вікон, зрозуміла користувачеві.
     title: str = ""
+    # Результат зрозумілий і без переказу. На слабкому ПК переказ коштував би зайвих секунд.
+    readable: Callable[[Any], bool] | bool = False
 
-    def schema(self) -> dict[str, Any]:
-        """Опис функції у форматі, який приймає Ollama."""
+    def schema(self, brief: bool = False) -> dict[str, Any]:
+        """Опис функції у форматі, який приймає Ollama.
+
+        brief прибирає обмеження довжини й формату: виконавець перевіряє їх і так,
+        а процесор читає кожне зайве слово довго.
+        """
         parameters = self.args.model_json_schema()
         parameters.pop("title", None)
         parameters.pop("description", None)
@@ -60,6 +66,9 @@ class Tool:
         for prop in parameters["properties"].values():
             prop.pop("title", None)
             _simplify_optional(prop)
+            if brief:
+                for limit in _LIMITS:
+                    prop.pop(limit, None)
         return {
             "type": "function",
             "function": {
@@ -76,6 +85,9 @@ class Tool:
         if self.question:
             return self.question(args)
         return f"Дозволити дію «{self.title or self.name}»?"
+
+
+_LIMITS = "minLength maxLength pattern minimum maximum exclusiveMinimum minItems maxItems".split()
 
 
 def _simplify_optional(prop: dict[str, Any]) -> None:
@@ -104,11 +116,22 @@ class Executor:
     def has(self, name: str) -> bool:
         return name in self._tools
 
-    def schemas(self) -> list[dict[str, Any]]:
-        return [tool.schema() for tool in self._tools.values()]
+    def schemas(self, brief: bool = False) -> list[dict[str, Any]]:
+        return [tool.schema(brief) for tool in self._tools.values()]
 
-    def is_direct(self, name: str) -> bool:
-        return name in self._tools and self._tools[name].direct
+    def is_direct(self, name: str, arguments: Mapping[str, Any]) -> bool:
+        return self._says(name, arguments, "direct")
+
+    def is_readable(self, name: str, arguments: Mapping[str, Any]) -> bool:
+        return self.is_direct(name, arguments) or self._says(name, arguments, "readable")
+
+    def _says(self, name: str, arguments: Mapping[str, Any], trait: str) -> bool:
+        try:
+            tool, args = self.validate(name, arguments)
+        except ToolError:
+            return False
+        value = getattr(tool, trait)
+        return value(args) if callable(value) else value
 
     def is_private(self, name: str) -> bool:
         return name in self._tools and self._tools[name].private

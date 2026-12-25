@@ -6,8 +6,11 @@ from datetime import datetime
 from jarvis.character import describe
 from jarvis.config import AssistantConfig, ScenarioConfig
 from jarvis.executor import Confirm, Executor, ToolResult
+from jarvis.light import kept_exchanges
 from jarvis.llm import LLM
 from jarvis.memory import Memory
+from jarvis.quick import asks_time
+from jarvis.quick import understand as quick
 from jarvis.scenarios import NAME as SCENARIO
 from jarvis.scenarios import asks_to_stop, cannot_stop, find, find_stopped
 from jarvis.tools.calendar import NAME as CALENDAR
@@ -43,9 +46,8 @@ _PROMPT = """\
 - Ти вмієш лише те, що описано у функціях. Для дій, яких не вмієш, не проси підтвердження чи уточнень.
 - Кажи, що дію виконано, лише якщо функція це підтвердила. Якщо вона повернула помилку, поясни її простими словами.
 - Відкривай програму, лише якщо користувач просить саме її відкрити. Не відкривай програму замість дії, якої не вмієш.
-- На прості запитання, обчислення й розмову відповідай без функцій.
-
-Зараз {now}."""
+- На прості запитання, обчислення й розмову відповідай без функцій."""
+_NOW = "Зараз {now}."
 
 
 # Мала модель інколи пише «Відкриваю...», але функцію не викликає.
@@ -78,10 +80,37 @@ _SPOKEN = """
 Якщо просять щось зробити, відкрити чи перевірити, спершу виклич функцію, а не відповідай словами."""
 
 
-def system_prompt(now: datetime | None = None, spoken: bool = False) -> str:
+def current_time(now: datetime | None = None) -> str:
     now = now or datetime.now()
-    prompt = _PROMPT.format(now=f"{_WEEKDAYS[now.weekday()]}, {now:%d.%m.%Y, %H:%M}")
+    return _NOW.format(now=f"{_WEEKDAYS[now.weekday()]}, {now:%d.%m.%Y, %H:%M}")
+
+
+def system_prompt(now: datetime | None = None, spoken: bool = False) -> str:
+    prompt = f"{_PROMPT}\n\n{current_time(now)}"
     return prompt + _SPOKEN if spoken else prompt
+
+
+def opening(light: bool, spoken: bool = False, character: str = "") -> list[dict[str, str]]:
+    """Початок розмови до історії.
+
+    У режимі light час сюди не входить: щохвилини інший, він змушував би модель перечитувати
+    все після нього.
+    """
+    if not light:
+        return [_system(system_prompt(spoken=spoken) + character)]
+    return [_system(_PROMPT + (_SPOKEN if spoken else "") + character)]
+
+
+def one_question(text: str, light: bool) -> list[dict[str, str]]:
+    """Запит без попередньої розмови, такий самий, як його складає Assistant."""
+    messages = opening(light)
+    if light:
+        messages.append(_system(current_time()))
+    return [*messages, {"role": "user", "content": text}]
+
+
+def _system(text: str) -> dict[str, str]:
+    return {"role": "system", "content": text}
 
 
 class Assistant:
@@ -94,6 +123,7 @@ class Assistant:
         character: AssistantConfig | None = None,
         scenarios: list[ScenarioConfig] | None = None,
     ) -> None:
+        self._light = llm.config.light
         self._scenarios = scenarios or []
         self._character = describe(character or AssistantConfig())
         self._llm = llm
@@ -106,29 +136,44 @@ class Assistant:
         """Модель забуває попередню розмову; записи в базі лишаються."""
         self._context_start = self._memory.last_id()
 
+    async def prepare(self, spoken: bool = False) -> None:
+        """Читає незмінний початок розмови наперед. На процесорі це найдовша частина відповіді."""
+        messages = opening(self._light, spoken, self._character)
+        await self._llm.read(messages, self._executor.schemas(brief=self._light))
+
     async def ask(self, text: str, channel: str, confirm: Confirm, spoken: bool = False) -> str:
         if scenario := find(text, self._scenarios):
             return await self._run(text, SCENARIO, {"name": scenario}, channel, confirm)
         if scenario := find_stopped(text, self._scenarios):
-            answer = cannot_stop(scenario)
-            messages = [("user", text), ("assistant", answer)]
-            self._memory.add_exchange(
-                channel, [{"role": role, "content": content} for role, content in messages]
-            )
-            return answer
+            return self._answer(text, cannot_stop(scenario), channel)
         if self._executor.has(CALENDAR) and (plans := asked_plans(text)):
             arguments = {"day": plans.day}
             return await self._run(text, CALENDAR, arguments, channel, confirm)
-        context = [
-            {"role": "system", "content": system_prompt(spoken=spoken) + self._character},
-            *self._memory.history(channel, self._history_exchanges, self._context_start),
-        ]
+        if self._light:
+            if asks_time(text):
+                return self._answer(text, f"Зараз {datetime.now():%H:%M}.", channel)
+            if (command := quick(text)) and self._executor.has(command.tool):
+                name, arguments = command.tool, command.arguments
+                answer = await self._run(
+                    text, name, arguments, channel, confirm, keep=command.certain
+                )
+                if answer is not None:
+                    return answer
+        limit = self._history_exchanges
+        if self._light:
+            limit = kept_exchanges(self._memory.count(channel, self._context_start), limit)
+        history = self._memory.history(channel, limit, self._context_start)
+        context = [*opening(self._light, spoken, self._character), *history]
+        if self._light:
+            context.append(_system(current_time()))
+        schemas = self._executor.schemas(brief=self._light)
+        ready = self._executor.is_readable if self._light else self._executor.is_direct
         exchange: list[dict] = [{"role": "user", "content": text}]
         answer = "Не вдалося завершити запит: модель викликала забагато функцій поспіль."
         reminder: list[dict] = []
         private: list[str] = []
         for _ in range(MAX_STEPS):
-            reply = await self._llm.chat(context + exchange + reminder, self._executor.schemas())
+            reply = await self._llm.chat(context + exchange + reminder, schemas)
             if not reply.tool_calls:
                 answer = (reply.content or "").strip() or "Модель повернула порожню відповідь."
                 promised = _EMPTY_PROMISE.search(answer)
@@ -155,7 +200,7 @@ class Assistant:
                 if self._executor.is_private(name) and result.status in ("ok", "error"):
                     private.append(result.text)
                     result = ToolResult(result.status, PRIVATE)
-                results.append((name, result))
+                results.append((name, arguments, result))
                 self._memory.log_tool(channel, name, arguments, result.status, result.text)
                 exchange.append(
                     {
@@ -165,31 +210,53 @@ class Assistant:
                     }
                 )
             # Після відмови мала модель буває каже, що дію виконано, тому відповідає код.
-            if results and all(result.status == "declined" for _, result in results):
+            if results and all(result.status == "declined" for *_, result in results):
                 answer = NOT_CONFIRMED
                 break
-            if private and all(result.status != "rejected" for _, result in results):
+            if private and all(result.status != "rejected" for *_, result in results):
                 # Модель, яка не бачить особистого, сказала б, що там нічого немає.
-                answer = " ".join(r.text for _, r in results if r.text != PRIVATE)
+                answer = " ".join(r.text for *_, r in results if r.text != PRIVATE)
                 break
-            if spoken and all(r.status == "ok" and self._executor.is_direct(n) for n, r in results):
-                answer = " ".join(result.text for _, result in results)
+            if (spoken or self._light) and all(
+                result.status == "ok" and ready(name, arguments)
+                for name, arguments, result in results
+            ):
+                answer = " ".join(result.text for *_, result in results)
                 break
         if answer:
             exchange.append({"role": "assistant", "content": answer})
         self._memory.add_exchange(channel, exchange)
         return "\n".join([*private, answer]).strip()
 
+    def _answer(self, text: str, answer: str, channel: str) -> str:
+        """Відповідь самого коду, без моделі."""
+        messages = [("user", text), ("assistant", answer)]
+        self._memory.add_exchange(
+            channel, [{"role": role, "content": content} for role, content in messages]
+        )
+        return answer
+
     async def _run(
-        self, text: str, name: str, arguments: dict, channel: str, confirm: Confirm
-    ) -> str:
-        """Без моделі: відповідь одразу, а вибір функції не залежить від її настрою."""
+        self,
+        text: str,
+        name: str,
+        arguments: dict,
+        channel: str,
+        confirm: Confirm,
+        keep: bool = True,
+    ) -> str | None:
+        """Без моделі: відповідь одразу, а вибір функції не залежить від її настрою.
+
+        Без keep помилка нічого не лишає в розмові, і відповідає модель.
+        """
         result = await self._executor.execute(name, arguments, confirm)
         answer = NOT_CONFIRMED if result.status == "declined" else result.text
         private = self._executor.is_private(name) and result.status in ("ok", "error")
         if private:
             result = ToolResult(result.status, PRIVATE)
         self._memory.log_tool(channel, name, arguments, result.status, result.text)
+        if result.status == "error" and not keep:
+            return None
         call = {"function": {"name": name, "arguments": arguments}}
         content = f"[{result.status}] {result.text}"
         exchange = [
