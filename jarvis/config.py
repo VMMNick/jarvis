@@ -135,6 +135,8 @@ class StepConfig(_Section):
         "wait",
         "show_desktop",
         "bluetooth_on",
+        "home_on",
+        "home_off",
         "screen_off",
         "lock",
         "sleep",

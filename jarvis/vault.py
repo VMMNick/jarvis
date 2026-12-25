@@ -1,4 +1,4 @@
-"""Адреси календарів і пароль пошти у сховищі облікових даних Windows.
+"""Адреси календарів, пароль пошти й ключ розумного дому у сховищі облікових даних Windows.
 
 Windows шифрує їх для цього користувача. У config.toml, резервній копії налаштувань і
 data/jarvis.db їх немає.
@@ -13,6 +13,8 @@ from typing import Any
 AVAILABLE = sys.platform == "win32"
 CALENDARS = "Jarvis/calendars"
 MAIL = "Jarvis/mail"
+HOME = "Jarvis/home"
+DEVICES = "Jarvis/devices"
 
 _GENERIC = 1
 _THIS_PC = 2

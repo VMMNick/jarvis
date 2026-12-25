@@ -18,6 +18,9 @@ from jarvis.store import Store
 from jarvis.tools.calendar import NAME as CALENDAR
 from jarvis.tools.calendar import understand as asked_plans
 from jarvis.tools.files import CANNOT_CHANGE, asks_to_change
+from jarvis.tools.home import LATER, asks_later
+from jarvis.tools.home import NAME as HOME
+from jarvis.tools.home import understand as asked_home
 from jarvis.tools.profile import (
     FORGET,
     REMEMBER,
@@ -192,7 +195,16 @@ class Assistant:
         if self._executor.has(CALENDAR) and (plans := asked_plans(text)):
             arguments = {"day": plans.day}
             return await self._run(text, CALENDAR, arguments, channel, confirm)
-        if self._light:
+        not_home = False
+        if self._executor.has(HOME) and (wish := asked_home(text)):
+            # Слова могли стосуватися програми чи звуку; тоді пристрою немає і відповідає модель.
+            arguments = wish.model_dump(exclude_none=True)
+            answer = await self._run(text, HOME, arguments, channel, confirm, keep=False)
+            if answer is not None:
+                return answer
+            # «Запусти доту»: серед двох функцій, що «вмикають», мала модель вибрала б цю саму.
+            not_home = True
+        if self._light or not_home:
             if asks_time(text):
                 return self._answer(text, f"Зараз {datetime.now():%H:%M}.", channel)
             if (command := quick(text)) and self._can_run(command):
@@ -259,6 +271,9 @@ class Assistant:
                     arguments = {**arguments, "facts": facts}
                 if name == SCENARIO and asks_to_stop(text):
                     result = ToolResult("rejected", "Вимкнути сценарій не можна.")
+                elif name == HOME and arguments.get("action") != "status" and asks_later(text):
+                    refusal = LATER
+                    result = ToolResult("rejected", LATER)
                 elif name in ("open_folder", "open_file") and asks_to_change(text):
                     refusal = CANNOT_CHANGE
                     result = ToolResult("rejected", CANNOT_CHANGE)
@@ -344,9 +359,9 @@ class Assistant:
         private = self._executor.is_private(name) and result.status in ("ok", "error")
         if private:
             result = ToolResult(result.status, PRIVATE)
-        self._memory.log_tool(channel, name, arguments, result.status, result.text)
         if result.status == "error" and not keep:
             return None
+        self._memory.log_tool(channel, name, arguments, result.status, result.text)
         call = {"function": {"name": name, "arguments": arguments}}
         content = f"[{result.status}] {result.text}"
         exchange = [

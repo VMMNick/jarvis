@@ -321,6 +321,47 @@ def test_calendar_is_checked_before_it_is_kept(panel, saved, monkeypatch):
     assert not saved
 
 
+def test_home_is_optional_and_checked_before_it_is_kept(panel, saved, monkeypatch):
+    from jarvis import vault
+    from jarvis.executor import ToolError
+    from jarvis.panel import _known_tools
+    from jarvis.tools import home
+
+    async def check(address, token):
+        if token != "good":
+            raise ToolError("Home Assistant не прийняв токен.")
+        return {"address": address, "token": token}, 3
+
+    lamp = {"name": "Лампа", "address": "192.168.1.50", "model": "shelly2", "part": "light:0"}
+
+    async def check_device(name, address):
+        return [lamp]
+
+    monkeypatch.setattr(home, "check", check)
+    monkeypatch.setattr(home, "check_device", check_device)
+    assert "home" not in [tool.name for tool in _known_tools(panel._config)]
+    panel._hub_address.insert(0, "http://ha.local:8123")
+    for token in ("bad", "good"):
+        panel._hub_token.delete(0, "end")
+        panel._hub_token.insert(0, token)
+        panel._connect_hub()
+        wait(panel, panel._hub_button)
+        assert (vault.HOME in saved) == (token == "good")
+    assert "запустити" in panel._status.cget("text")
+    assert "home" in [tool.name for tool in _known_tools(panel._config)]
+    for _ in range(2):
+        panel._connect_device()
+        wait(panel, panel._device_button)
+    assert saved[vault.DEVICES] == [lamp]
+    assert "одразу" in panel._status.cget("text")
+    source = panel._path.read_bytes()
+    assert panel.save()
+    assert panel._path.read_bytes() == source
+    panel._drop_home(lamp)
+    panel._drop_home(None)
+    assert not saved
+
+
 def test_mail_with_a_wrong_password_is_not_kept(panel, saved, monkeypatch):
     from jarvis import vault
     from jarvis.executor import ToolError

@@ -38,7 +38,7 @@ from jarvis.settings import (
     with_defaults,
 )
 from jarvis.store import Store
-from jarvis.tools import all_tools, build_tools, mail
+from jarvis.tools import all_tools, build_tools, home, mail
 from jarvis.tools.calendar import Calendars, clean_address
 from jarvis.tools.profile import MAX_TOTAL
 from jarvis.tools.profile import problem as fact_problem
@@ -103,6 +103,7 @@ ADD_SCENARIO = "Додати сценарій"
 RECORD_SECONDS = 3
 CALENDAR_SETTINGS = "https://calendar.google.com/calendar/r/settings"
 MAIL_PASSWORDS = "https://myaccount.google.com/apppasswords"
+HOME_ASSISTANT = "https://www.home-assistant.io/installation/"
 JOURNAL_LINES = 100
 
 SAMPLE = "Привіт! Я Джарвіс. Так звучатиме мій голос."
@@ -120,6 +121,7 @@ ACCENTS = {
     "Програми": ("#b4500f", "#f0a064"),
     "Погода й файли": ("#0e7490", "#5cc3de"),
     "Календар і пошта": ("#7a5230", "#d6ab86"),
+    "Розумний дім": ("#9a3b26", "#ef9a84"),
     "Сайти": ("#2f7a3b", "#7bcb88"),
     "Мовна модель": ("#a8326e", "#ee8fbd"),
     "Пам'ять": ("#8a6100", "#dfb24e"),
@@ -340,7 +342,10 @@ class Steps(ctk.CTkFrame):
         # Поле ховається, а кнопки лишаються на місці.
         row.grid_columnconfigure(1, minsize=268)
         entry = ctk.CTkEntry(row, width=260)
-        choice = Choice(row, STEP_KINDS, do, command=lambda _: self._match(choice, entry))
+        kinds = STEP_KINDS
+        if not do.startswith("home_") and not home.connected():
+            kinds = {name: key for name, key in kinds.items() if not key.startswith("home_")}
+        choice = Choice(row, kinds, do, command=lambda _: self._match(choice, entry))
         self._match(choice, entry)
         if value:
             entry.insert(0, value)
@@ -968,6 +973,57 @@ class Panel(ctk.CTk):
             card, self._connect_mail, "Створити пароль Google", MAIL_PASSWORDS
         )
         self._show_accounts()
+
+    def _home_page(self, config: Config) -> None:
+        """Додаткова можливість: доки тут порожньо, Jarvis про розумний дім не згадує."""
+        page = self._page("Розумний дім")
+        ctk.CTkLabel(
+            page,
+            text="Необов'язково. Якщо вдома є розумні лампи, розетки чи інші пристрої, "
+            "підключіть їх, і Jarvis керуватиме ними голосом. Якщо немає, нічого робити не треба. "
+            "Замків, воріт і сигналізації він не відчиняє й не вимикає.",
+            text_color=MUTED,
+            wraplength=2 * HINT_WIDTH - 60,
+            justify="left",
+        ).pack(anchor="w", padx=8, pady=(0, 6))
+        card = self._card(
+            page,
+            "Home Assistant",
+            "Безкоштовна програма, яка об'єднує пристрої майже всіх марок: Tuya, Xiaomi, "
+            "Philips Hue, IKEA, Aqara. Якщо вона у вас уже працює, відкрийте в ній свій профіль, "
+            "вкладку «Безпека», створіть довгостроковий токен доступу і вставте сюди. "
+            "Він зберігається у сховищі паролів Windows.",
+        )
+        self._hub_state = ctk.CTkFrame(card, fg_color="transparent")
+        self._hub_state.pack(fill="x", padx=16)
+        self._hub_address = ctk.CTkEntry(
+            card, placeholder_text="Адреса: http://homeassistant.local:8123"
+        )
+        self._hub_address.pack(fill="x", padx=16, pady=(8, 0))
+        self._hub_token = self._secret(card, "Токен доступу")
+        self._hub_button = self._connect_buttons(
+            card, self._connect_hub, "Що таке Home Assistant", HOME_ASSISTANT
+        )
+        card = self._card(
+            page,
+            "Лампи й розетки Wi-Fi",
+            "Shelly і Tasmota працюють без Home Assistant. Адресу пристрою видно в його застосунку "
+            "або в роутері; закріпіть її там, щоб не змінювалася. "
+            "Назвіть пристрій так, як казатимете вголос.",
+        )
+        self._devices = ctk.CTkFrame(card, fg_color="transparent")
+        self._devices.pack(fill="x", padx=16)
+        self._device_name = ctk.CTkEntry(card, placeholder_text="Назва: лампа у спальні")
+        self._device_name.pack(fill="x", padx=16, pady=(8, 0))
+        self._device_address = ctk.CTkEntry(card, placeholder_text="Адреса: 192.168.1.50")
+        self._device_address.pack(fill="x", padx=16, pady=(8, 0))
+        line = ctk.CTkFrame(card, fg_color="transparent")
+        line.pack(fill="x", padx=16, pady=(8, 16))
+        self._device_button = ctk.CTkButton(
+            line, text="Додати", width=150, command=self._connect_device
+        )
+        self._device_button.pack(side="left")
+        self._show_home()
 
     def _secret(self, card, hint: str) -> ctk.CTkEntry:
         entry = ctk.CTkEntry(card, placeholder_text=hint, show="•")
@@ -1620,13 +1676,103 @@ class Panel(ctk.CTk):
         if letters:
             self._connected(self._mail_state, letters["address"], lambda: self._drop(None))
 
-    def _connected(self, frame, name: str, disconnect: Callable[[], None]) -> None:
+    def _show_home(self) -> None:
+        for frame in (self._hub_state, self._devices):
+            for child in frame.winfo_children():
+                child.destroy()
+            frame.configure(height=1)
+        try:
+            hub, devices = vault.read(vault.HOME), vault.read(vault.DEVICES) or []
+        except vault.VaultError as error:
+            self._say(str(error), error=True)
+            return
+        page = "Розумний дім"
+        if hub:
+            self._connected(self._hub_state, hub["address"], lambda: self._drop_home(None), page)
+        for item in devices:
+            name = f"{item['name']} ({item['address']})"
+            self._connected(self._devices, name, lambda item=item: self._drop_home(item), page)
+
+    def _drop_home(self, device: dict[str, str] | None) -> None:
+        """Відключає один пристрій або Home Assistant, якщо device не вказано."""
+        try:
+            if device is None:
+                vault.delete(vault.HOME)
+            else:
+                known = vault.read(vault.DEVICES) or []
+                self._keep_devices([item for item in known if item != device])
+        except vault.VaultError as error:
+            self._say(str(error), error=True)
+            return
+        self._show_home()
+        self._say("Відключено.")
+
+    def _keep_devices(self, devices: list[dict[str, str]]) -> None:
+        if devices:
+            vault.write(vault.DEVICES, devices)
+        else:
+            vault.delete(vault.DEVICES)
+
+    def _connect_hub(self) -> None:
+        entered = self._hub_address.get(), self._hub_token.get()
+
+        def work() -> dict[str, Any]:
+            saved, count = asyncio.run(home.check(*entered))
+            if not count:
+                raise ToolError("Home Assistant відповів, але пристроїв у ньому ще немає.")
+            return saved
+
+        self._connect_home(
+            self._hub_button,
+            work,
+            lambda saved: vault.write(vault.HOME, saved),
+            [self._hub_address, self._hub_token],
+        )
+
+    def _connect_device(self) -> None:
+        name, address = self._device_name.get(), self._device_address.get()
+
+        def keep(found: list[dict[str, str]]) -> None:
+            known = vault.read(vault.DEVICES) or []
+            others = [item for item in known if item["address"] != found[0]["address"]]
+            self._keep_devices([*others, *found])
+
+        self._connect_home(
+            self._device_button,
+            lambda: asyncio.run(home.check_device(name, address)),
+            keep,
+            [self._device_name, self._device_address],
+        )
+
+    def _connect_home(
+        self,
+        button: ctk.CTkButton,
+        work: Callable[[], Any],
+        keep: Callable[[Any], None],
+        fields: list[ctk.CTkEntry],
+    ) -> None:
+        # Запущений Jarvis дізнається про вміння лише під час запуску, а про нові пристрої одразу.
+        first = not home.connected()
+        ready = (
+            "Підключено. Щоб почати, натисніть «Зберегти й запустити голос»."
+            if first
+            else "Підключено. Можна одразу вмикати."
+        )
+        self._connect(button, work, keep, fields, self._show_home, ready)
+
+    def _connected(
+        self,
+        frame,
+        name: str,
+        disconnect: Callable[[], None],
+        page: str = "Календар і пошта",
+    ) -> None:
         line = ctk.CTkFrame(frame, fg_color="transparent")
         line.pack(fill="x", pady=2)
         ctk.CTkLabel(line, text=f"Підключено: {name}", anchor="w").pack(side="left")
         button = ctk.CTkButton(line, text="Відключити", width=110, command=disconnect)
         button.pack(side="right")
-        _tint(line, ACCENTS["Календар і пошта"])
+        _tint(line, ACCENTS[page])
 
     def _drop(self, calendar: dict[str, str] | None) -> None:
         """Відключає один календар або пошту, якщо calendar не вказано."""
@@ -1683,22 +1829,24 @@ class Panel(ctk.CTk):
     def _connect(
         self,
         button: ctk.CTkButton,
-        work: Callable[[], dict[str, str]],
-        keep: Callable[[dict[str, str]], None],
+        work: Callable[[], Any],
+        keep: Callable[[Any], None],
         fields: list[ctk.CTkEntry],
+        show: Callable[[], None] | None = None,
+        ready: str = "Підключено. Можна одразу питати, перезапуск не потрібен.",
     ) -> None:
         """Перевіряє підключення у фоні й зберігає лише те, що працює."""
         button.configure(state="disabled")
         self._say("Перевіряю підключення…")
 
-        def attempt() -> dict[str, str] | str:
+        def attempt() -> Any:
             # Очікувані відмови повертаємо текстом: у журналі їм робити нічого.
             try:
                 return work()
             except ToolError as error:
                 return str(error)
 
-        def done(result: dict[str, str] | str | None, error: Exception | None) -> None:
+        def done(result: Any, error: Exception | None) -> None:
             if not button.winfo_exists():
                 return
             button.configure(state="normal")
@@ -1712,8 +1860,8 @@ class Panel(ctk.CTk):
                 return
             for field in fields:
                 field.delete(0, "end")
-            self._show_accounts()
-            self._say("Підключено. Можна одразу питати, перезапуск не потрібен.")
+            (show or self._show_accounts)()
+            self._say(ready)
 
         self._background(attempt, done)
 
@@ -1929,6 +2077,7 @@ _PAGES: dict[str, tuple[Callable[[Panel, Config], None], Callable[[Panel], dict[
     "Програми": (Panel._apps_page, Panel._apps_values),
     "Погода й файли": (Panel._data_page, Panel._data_values),
     "Календар і пошта": (Panel._accounts_page, lambda panel: {}),
+    "Розумний дім": (Panel._home_page, lambda panel: {}),
     "Сайти": (Panel._sites_page, Panel._sites_values),
     "Мовна модель": (Panel._model_page, Panel._model_values),
     "Пам'ять": (Panel._memory_page, Panel._memory_values),

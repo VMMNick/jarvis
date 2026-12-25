@@ -139,11 +139,15 @@ def test_disabled_ability_stays_disabled():
     assert "вимкнено в налаштуваннях" in result.text
 
 
-def test_actions_match_the_config_and_tools():
+def test_actions_match_the_config_and_tools(monkeypatch):
     from pathlib import Path
 
+    from jarvis import vault
     from jarvis.config import load_config
     from jarvis.tools import all_tools
+
+    # Без підключення функції розумного дому немає, а дії для неї лишаються.
+    monkeypatch.setattr(vault, "read", lambda name: name == vault.HOME)
 
     config = load_config(Path(__file__).parents[1] / "config.toml")
     tools = {tool.name: tool for tool in all_tools(config)}

@@ -20,6 +20,8 @@ from jarvis.text import words
 from jarvis.tools.computer import ComputerArgs, MediaArgs, VolumeArgs
 from jarvis.tools.device import BrightnessArgs, WirelessArgs
 from jarvis.tools.files import OpenFileArgs
+from jarvis.tools.home import NAME as HOME
+from jarvis.tools.home import NOT_CONNECTED, HomeArgs, connected
 from jarvis.tools.notes import RemindersArgs
 from jarvis.tools.online import WeatherArgs
 from jarvis.tools.programs import CloseAppArgs, OpenAppArgs
@@ -109,6 +111,12 @@ ACTIONS: dict[str, Action] = {
     "bluetooth_on": Action(
         "Увімкнути Bluetooth", "wireless", WirelessArgs,
         fixed=(("device", "bluetooth"), ("state", "on")),
+    ),
+    "home_on": Action(
+        "Увімкнути вдома", HOME, HomeArgs, "device", (("action", "on"),), "Як-от світло в спальні"
+    ),
+    "home_off": Action(
+        "Вимкнути вдома", HOME, HomeArgs, "device", (("action", "off"),), "Як-от світло"
     ),
     "screen_off": _computer("Вимкнути екран", "screen_off"),
     "lock": _computer("Заблокувати комп'ютер", "lock"),
@@ -228,6 +236,8 @@ def scenario_tool(scenarios: list[ScenarioConfig], tools: list[Tool]) -> Tool:
             await asyncio.sleep(args.seconds)
             return ""
         if action.tool not in allowed:
+            if action.tool == HOME and not connected():
+                raise ToolError(NOT_CONNECTED)
             raise ToolError(f"Дію «{action.title}» вимкнено в налаштуваннях.")
         return await allowed[action.tool].run(args)
 

@@ -16,6 +16,7 @@ from jarvis.tools.device import (
     wireless_tool,
 )
 from jarvis.tools.files import allowed_folders, find_files_tool, open_file_tool, open_folder_tool
+from jarvis.tools.home import Home, connected, home_tool
 from jarvis.tools.mail import mail_tool
 from jarvis.tools.notes import add_note_tool, notes_tool, reminders_tool, set_reminder_tool
 from jarvis.tools.online import Fetcher, currency_tool, weather_tool, wikipedia_tool
@@ -82,6 +83,8 @@ def all_tools(config: Config, store: Store | None = None) -> list[Tool]:
         wikipedia_tool(fetch),
         calculate_tool(),
         check_url_tool(config.web),
+        # Лише в тих, хто щось підключив: решті зайвий опис тільки забирав би час моделі.
+        *([home_tool(Home())] if connected() else []),
         # Остання: посередині списку вона збивала модель на сусідніх функціях.
         selected_text_tool(config.llm),
     ]

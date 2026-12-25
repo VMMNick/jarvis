@@ -461,7 +461,7 @@ namespace JarvisSetup
             Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
             RemoveAutostart(folder);
             // Підключені календарі й пошта, назви з jarvis/vault.py. Якщо їх не було, помилка нічого не значить.
-            foreach (var name in new[] { "Jarvis/calendars", "Jarvis/mail" }) CredDelete(name, 1, 0);
+            foreach (var name in new[] { "Jarvis/calendars", "Jarvis/mail", "Jarvis/home", "Jarvis/devices" }) CredDelete(name, 1, 0);
         }
 
         [DllImport("advapi32.dll", EntryPoint = "CredDeleteW", CharSet = CharSet.Unicode)]
