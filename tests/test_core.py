@@ -183,3 +183,11 @@ def test_only_a_promise_is_retried(fake_ollama, answer, retried):
     fake_ollama.say("Не вмію.")
     asyncio.run(assistant.ask("x", "console", no))
     assert len(fake_ollama.requests) == (2 if retried else 1)
+
+
+def test_launch_request_answered_in_words_is_retried_once(fake_ollama):
+    assistant = Assistant(LLM(fake_ollama.config), Executor([]), Memory(":memory:"), 6)
+    fake_ollama.say("Калькулятора в мене немає.")
+    fake_ollama.say("Поки цього не вмію.")
+    answer = asyncio.run(assistant.ask("можеш запустити калькулятор?", "console", no))
+    assert (answer, len(fake_ollama.requests)) == ("Поки цього не вмію.", 2)

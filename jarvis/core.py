@@ -50,6 +50,12 @@ _EMPTY_PROMISE = re.compile(
     re.IGNORECASE,
 )
 
+# Прохання відкрити чи закрити щось не може обійтися без функції, хоч би що відповіла модель.
+_LAUNCH_REQUEST = re.compile(
+    r"\b(?:відкрий|відкриєш|відкрити|запусти|запустиш|запустити|вруби|закрий|закрити)\b",
+    re.IGNORECASE,
+)
+
 _REMINDER = (
     "Ти не викликав функцію, тому нічого не відбулося. "
     "Виклич потрібну функцію зараз або скажи, що не вмієш цього."
@@ -60,7 +66,8 @@ _SPOKEN = """
 Це усна розмова: відповідь буде озвучено, тож говори так, як сказала б людина вголос. \
 Усі числа пиши тільки цифрами, точно як у даних: «128 ГБ», «57 °C», «15:45». \
 Слова користувача розпізнано з голосу з помилками, частина слів може бути схожою за звучанням на справжні. \
-Наприклад, «котра зодина» означає «котра година». Навіть якщо людина каже тобі «ти», відповідай їй на «ви»."""
+Наприклад, «котра зодина» означає «котра година». Навіть якщо людина каже тобі «ти», відповідай їй на «ви».
+Якщо просять щось зробити, відкрити чи перевірити, спершу виклич функцію, а не відповідай словами."""
 
 
 def system_prompt(now: datetime | None = None, spoken: bool = False) -> str:
@@ -101,7 +108,9 @@ class Assistant:
             reply = await self._llm.chat(context + exchange + reminder, self._executor.schemas())
             if not reply.tool_calls:
                 answer = (reply.content or "").strip() or "Модель повернула порожню відповідь."
-                if len(exchange) > 1 or not _EMPTY_PROMISE.search(answer):
+                promised = _EMPTY_PROMISE.search(answer)
+                asked = not reminder and _LAUNCH_REQUEST.search(text)
+                if len(exchange) > 1 or not (promised or asked):
                     break
                 if reminder:
                     answer = "Не вдалося виконати команду. Спробуйте сказати її інакше."

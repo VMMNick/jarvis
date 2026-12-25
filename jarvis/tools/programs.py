@@ -166,7 +166,7 @@ def open_app_tool(catalog: Catalog) -> Tool:
     return Tool(
         name="open_app",
         title="Відкривати програми",
-        description="Відкриває встановлену програму або гру, зокрема блокнот, браузер, провідник. "
+        description="Відкриває встановлену програму або гру, зокрема блокнот, калькулятор, браузер, провідник. "
         "Не для сайтів (YouTube, Gmail), папок і файлів.",
         args=OpenAppArgs,
         run=run,
