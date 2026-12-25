@@ -201,6 +201,25 @@ def test_wireless_asks_only_before_turning_off(monkeypatch):
     assert switched == [("bluetooth", True)]
 
 
+def test_asking_about_wireless_changes_nothing(monkeypatch):
+    async def on(name):
+        return name == "wifi"
+
+    monkeypatch.setattr(device, "_radio_on", on)
+    monkeypatch.setattr(device, "_switch_radio", None)
+    tool = device.wireless_tool()
+    assert run(tool, device="wifi", state="get").text == "Вайфай увімкнено."
+    assert run(tool, device="bluetooth", state="get").text == "Блютуз вимкнено."
+
+
+def test_open_windows_are_listed_without_system_and_hidden_ones(monkeypatch):
+    opened = [window("Discord", "Discord.exe"), window("Параметри", "ApplicationFrameHost.exe")]
+    opened.append(windows.Window(9, "Program Manager", "explorer.exe", "Progman"))
+    monkeypatch.setattr(windows, "windows", lambda: opened)
+    monkeypatch.setattr(windows, "cloaked", lambda item: item.title == "Параметри")
+    assert run(device.window_tool(catalog()), action="list").text == "Відкриті вікна:\nDiscord"
+
+
 def test_brightness_never_turns_the_screen_black(monkeypatch):
     levels = []
     monkeypatch.setattr(windows, "brightness", lambda: 15)

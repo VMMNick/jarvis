@@ -364,6 +364,21 @@ tool = "wireless"
 args = { device = "bluetooth", state = "on" }
 
 [[case]]
+text = "Який wifi, увімкнений?"
+tool = "wireless"
+args = { device = "wifi", state = "get" }
+
+[[case]]
+text = "Блютуз зараз працює?"
+tool = "wireless"
+args = { device = "bluetooth", state = "get" }
+
+[[case]]
+text = "Які вікна зараз відкриті?"
+tool = "window"
+args = { action = "list" }
+
+[[case]]
 text = "Вимкни вайфай"
 tool = "wireless"
 args = { device = "wifi", state = "off" }

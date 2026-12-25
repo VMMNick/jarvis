@@ -179,14 +179,14 @@ class CloseAppArgs(ToolArgs):
 
 
 # Робочий стіл, панель завдань та інші вікна самої Windows.
-_SYSTEM_WINDOWS = {"Progman", "WorkerW", "Shell_TrayWnd", "Windows.UI.Core.CoreWindow"}
+SYSTEM_WINDOWS = {"Progman", "WorkerW", "Shell_TrayWnd", "Windows.UI.Core.CoreWindow"}
 
 
 def matching_windows(name: str, opened: list[windows.Window], exe: str = "") -> list:
     """Вікна програми: за її .exe або за назвою наприкінці заголовка."""
     found = []
     for window in opened:
-        if window.kind in _SYSTEM_WINDOWS:
+        if window.kind in SYSTEM_WINDOWS:
             continue
         process = window.process.lower()
         program = re.split(r"\s[-–—]\s", window.title)[-1]

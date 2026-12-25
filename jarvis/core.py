@@ -10,6 +10,7 @@ from jarvis.llm import LLM
 from jarvis.memory import Memory
 
 MAX_STEPS = 5
+NOT_CONFIRMED = "Без вашого підтвердження нічого не роблю."
 
 _WEEKDAYS = ("понеділок", "вівторок", "середа", "четвер", "п'ятниця", "субота", "неділя")
 
@@ -136,6 +137,10 @@ class Assistant:
                         "content": f"[{result.status}] {result.text}",
                     }
                 )
+            # Після відмови мала модель буває каже, що дію виконано, тому відповідає код.
+            if results and all(result.status == "declined" for _, result in results):
+                answer = NOT_CONFIRMED
+                break
             if spoken and all(r.status == "ok" and self._executor.is_direct(n) for n, r in results):
                 answer = " ".join(result.text for _, result in results)
                 break

@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from jarvis.core import MAX_STEPS, Assistant
+from jarvis.core import MAX_STEPS, NOT_CONFIRMED, Assistant
 from jarvis.executor import Executor, Tool, ToolArgs
 from jarvis.llm import LLM, LLMError
 from jarvis.memory import Memory
@@ -68,7 +68,8 @@ def test_dangerous_tool_needs_confirmation(fake_ollama, confirm, status, count):
     assistant, memory, ran = make(fake_ollama, dangerous=True)
     fake_ollama.call("echo", text="x")
     fake_ollama.say("ок")
-    asyncio.run(assistant.ask("дія", "console", confirm))
+    answer = asyncio.run(assistant.ask("дія", "console", confirm))
+    assert answer == ("ок" if count else NOT_CONFIRMED)
     assert len(ran) == count
     assert log(memory) == [("echo", status)]
 

@@ -105,6 +105,15 @@ def windows() -> list[Window]:
     return found
 
 
+def cloaked(window: Window) -> bool:
+    """Призупинені програми Windows мають вікно, якого користувач не бачить."""
+    value = ctypes.c_int()
+    ctypes.windll.dwmapi.DwmGetWindowAttribute(
+        ctypes.c_void_p(window.handle), 14, ctypes.byref(value), ctypes.sizeof(value)
+    )
+    return bool(value.value)
+
+
 def close(window: Window) -> None:
     """Просить вікно закритися, як хрестик: програма ще може запитати про збереження."""
     ctypes.windll.user32.PostMessageW(ctypes.c_void_p(window.handle), _WM_CLOSE, None, None)

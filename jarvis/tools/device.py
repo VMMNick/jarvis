@@ -9,15 +9,17 @@ from pydantic import Field
 
 from jarvis import windows
 from jarvis.executor import Tool, ToolArgs, ToolError
-from jarvis.tools.programs import Catalog, program_windows
+from jarvis.tools.programs import SYSTEM_WINDOWS, Catalog, program_windows
 
 STEP = 20
+MAX_WINDOWS = 15
 
 
 class WindowArgs(ToolArgs):
-    action: Literal["switch", "minimize", "maximize", "restore", "left", "right"] = Field(
+    action: Literal["switch", "minimize", "maximize", "restore", "left", "right", "list"] = Field(
         description="switch: перейти до вікна, minimize: згорнути, maximize: на весь екран, "
-        "restore: звичайний розмір, left або right: на половину екрана ліворуч чи праворуч"
+        "restore: звичайний розмір, left або right: на половину екрана ліворуч чи праворуч, "
+        "list: які вікна відкриті"
     )
     name: str | None = Field(
         None, max_length=100, description="Назва програми. Без неї: поточне вікно"
@@ -34,8 +36,21 @@ _WINDOW_ANSWERS = {
 }
 
 
+def opened_windows() -> str:
+    titles = [
+        window.title
+        for window in windows.windows()
+        if window.kind not in SYSTEM_WINDOWS and not windows.cloaked(window)
+    ]
+    if not titles:
+        return "Відкритих вікон немає."
+    return "Відкриті вікна:\n" + "\n".join(title[:80] for title in titles[:MAX_WINDOWS])
+
+
 def window_tool(catalog: Catalog) -> Tool:
     def work(args: WindowArgs) -> str:
+        if args.action == "list":
+            return opened_windows()
         if args.name:
             title, found = program_windows(catalog, args.name)
             if not found:
@@ -53,10 +68,9 @@ def window_tool(catalog: Catalog) -> Tool:
         name="window",
         title="Керувати вікнами",
         description="Керує вікном уже відкритої програми: перейти, згорнути, розгорнути, "
-        "поставити збоку.",
+        "поставити збоку. Показує, які вікна відкриті.",
         args=WindowArgs,
         run=run,
-        direct=True,
     )
 
 
@@ -104,39 +118,58 @@ def brightness_tool() -> Tool:
 
 class WirelessArgs(ToolArgs):
     device: Literal["wifi", "bluetooth"]
-    state: Literal["on", "off"] = Field(description="on: увімкнути, off: вимкнути")
+    state: Literal["on", "off", "get"] = Field(
+        description="on: увімкнути, off: вимкнути, get: дізнатися, чи увімкнено"
+    )
 
 
 _WIRELESS = {"wifi": "вайфай", "bluetooth": "блютуз"}
 
 
-async def _switch_radio(device: str, on: bool) -> None:
-    from winrt.windows.devices.radios import Radio, RadioAccessStatus, RadioKind, RadioState
+async def _radios(device: str) -> list:
+    from winrt.windows.devices.radios import Radio, RadioKind
 
     kind = RadioKind.WI_FI if device == "wifi" else RadioKind.BLUETOOTH
-    if await Radio.request_access_async() != RadioAccessStatus.ALLOWED:
-        raise ToolError("Windows не дозволила керувати бездротовим зв'язком.")
     radios = [radio for radio in await Radio.get_radios_async() if radio.kind == kind]
     if not radios:
         raise ToolError(f"На цьому ПК немає пристрою {_WIRELESS[device]}.")
+    return radios
+
+
+async def _radio_on(device: str) -> bool:
+    from winrt.windows.devices.radios import RadioState
+
+    return any(radio.state == RadioState.ON for radio in await _radios(device))
+
+
+async def _switch_radio(device: str, on: bool) -> None:
+    from winrt.windows.devices.radios import Radio, RadioAccessStatus, RadioState
+
+    if await Radio.request_access_async() != RadioAccessStatus.ALLOWED:
+        raise ToolError("Windows не дозволила керувати бездротовим зв'язком.")
     state = RadioState.ON if on else RadioState.OFF
-    for radio in radios:
+    for radio in await _radios(device):
         if await radio.set_state_async(state) != RadioAccessStatus.ALLOWED:
             raise ToolError(f"Windows не дала змінити {_WIRELESS[device]}.")
 
 
 def wireless_tool() -> Tool:
     async def run(args: WirelessArgs) -> str:
+        name = _WIRELESS[args.device].capitalize()
         try:
+            if args.state == "get":
+                return f"{name} {'увімкнено' if await _radio_on(args.device) else 'вимкнено'}."
             await _switch_radio(args.device, args.state == "on")
         except (ImportError, OSError) as error:
-            raise ToolError("Не вдалося змінити стан бездротового зв'язку.") from error
+            raise ToolError(
+                "Не вдалося дізнатися або змінити стан бездротового зв'язку."
+            ) from error
         return f"{'Увімкнув' if args.state == 'on' else 'Вимкнув'} {_WIRELESS[args.device]}."
 
     return Tool(
         name="wireless",
         title="Wi-Fi і Bluetooth",
-        description="Вмикає або вимикає Wi-Fi чи Bluetooth.",
+        description="Вмикає або вимикає Wi-Fi чи Bluetooth, показує, чи увімкнено.",
         args=WirelessArgs,
         run=run,
         # Без зв'язку можуть зупинитися завантаження, навушники, миша чи клавіатура.
