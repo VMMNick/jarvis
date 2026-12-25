@@ -173,3 +173,25 @@ def test_risky_abilities_keep_their_confirmation(panel):
     assert panel.save()
     tools = {tool.name: tool for tool in build_tools(load_config(panel._path))}
     assert callable(tools["computer"].dangerous)
+
+
+def test_every_page_has_a_readable_color(panel):
+    from jarvis.panel import ACCENTS, PERMISSION_COLORS
+
+    def luminance(color):
+        parts = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        linear = [p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    assert set(ACCENTS) == set(panel._buttons)
+    for color in (*(accent[0] for accent in ACCENTS.values()), *PERMISSION_COLORS.values()):
+        # Стільки контрасту з білим текстом вимагає WCAG AA.
+        assert 1.05 / (luminance(color) + 0.05) >= 4.5, color
+
+
+def test_permission_changes_its_color(panel):
+    from jarvis.panel import PERMISSION_COLORS
+
+    switch = panel._tools["computer"]
+    switch.set("Вимкнено")
+    assert switch.cget("selected_color") == PERMISSION_COLORS["Вимкнено"]

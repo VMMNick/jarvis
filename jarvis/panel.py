@@ -82,6 +82,20 @@ SAMPLE = "Привіт! Я Джарвіс. Так звучатиме мій го
 MUTED = ("gray40", "gray65")
 CARD = ("gray95", "gray17")
 ERROR = ("#b3261e", "#ff8a80")
+# Колір кожного розділу: білий текст на ньому читається, а другий відтінок видно на темному.
+ACCENTS = {
+    "Характер": ("#8a3fa8", "#cf8fe6"),
+    "Голос": ("#1f6aa5", "#6db3e8"),
+    "Розпізнавання": ("#0f766e", "#4fc4b8"),
+    "Уміння": ("#4f55c0", "#a0a5f5"),
+    "Програми": ("#b4500f", "#f0a064"),
+    "Погода й файли": ("#0e7490", "#5cc3de"),
+    "Сайти": ("#2f7a3b", "#7bcb88"),
+    "Мовна модель": ("#a8326e", "#ee8fbd"),
+    "Пам'ять": ("#8a6100", "#dfb24e"),
+    "Система": ("#52606d", "#a5b4c3"),
+}
+PERMISSION_COLORS = {ALLOW: "#2f7a3b", ASK: "#96610a", OFF: "#a63a35"}
 # Стільки рядків тексту вміщує картка поруч із полем керування.
 HINT_WIDTH = 330
 
@@ -105,6 +119,15 @@ class Choice(ctk.CTkOptionMenu):
 
     def value(self) -> Any:
         return self._choices[self.get()]
+
+
+class Permission(ctk.CTkSegmentedButton):
+    """Дозвіл для вміння: колір вибраного видно, не читаючи напису."""
+
+    def set(self, value: str, **options) -> None:
+        color = PERMISSION_COLORS[value]
+        self.configure(selected_color=color, selected_hover_color=color)
+        super().set(value, **options)
 
 
 class Slider(ctk.CTkFrame):
@@ -144,6 +167,31 @@ class Slider(ctk.CTkFrame):
 
     def _refresh(self) -> None:
         self._label.configure(text=self._show(self.value()))
+
+
+def _darker(color: str) -> str:
+    return "#" + "".join(f"{int(color[i : i + 2], 16) * 4 // 5:02x}" for i in (1, 3, 5))
+
+
+def _tint(widget, accent: tuple[str, str]) -> None:
+    """Фарбує поля керування всередині widget у колір розділу."""
+    color, light = accent
+    hover = _darker(color)
+    match widget:
+        case Rows():
+            widget.accent = accent
+        case ctk.CTkOptionMenu():
+            widget.configure(fg_color=color, button_color=hover, button_hover_color=hover)
+        case ctk.CTkSwitch():
+            widget.configure(progress_color=accent)
+        case ctk.CTkSlider():
+            widget.configure(progress_color=accent, button_color=accent, button_hover_color=light)
+        case ctk.CTkButton() if widget.cget("fg_color") != "transparent":
+            widget.configure(fg_color=color, hover_color=hover)
+        case ctk.CTkSegmentedButton():
+            return  # його кнопки мають власні кольори
+    for child in widget.winfo_children():
+        _tint(child, accent)
 
 
 class HotkeyButton(ctk.CTkButton):
@@ -200,6 +248,7 @@ class Rows(ctk.CTkFrame):
         super().__init__(master, fg_color="transparent")
         self._hints, self._widths, self._browse = hints, widths, browse
         self._rows: list[tuple[ctk.CTkFrame, str, list[ctk.CTkEntry]]] = []
+        self.accent: tuple[str, str] | None = None
 
     def add(self, *texts: str, key: str = "") -> None:
         row = ctk.CTkFrame(self, fg_color="transparent")
@@ -226,6 +275,8 @@ class Rows(ctk.CTkFrame):
             command=lambda: self._remove(item),
         ).pack(side="left")
         self._rows.append(item)
+        if self.accent:
+            _tint(row, self.accent)
 
     def rows(self) -> list[tuple[str, ...]]:
         """(ключ, поля...) без порожніх рядків."""
@@ -293,6 +344,7 @@ class Panel(ctk.CTk):
         """Будує сторінку, коли її відкривають уперше: так вікно з'являється одразу."""
         build, values = _PAGES[title]
         build(self, self._config)
+        _tint(self._pages[title], ACCENTS[title])
         if not self._draft:
             # Значення саме з полів: повзунок міг округлити число з config.toml.
             self._saved |= values(self)
@@ -465,7 +517,7 @@ class Panel(ctk.CTk):
             "Вимкнених умінь модель не бачить.",
             text_color=MUTED,
         ).pack(anchor="w", padx=8, pady=(0, 6))
-        self._tools: dict[str, ctk.CTkSegmentedButton] = {}
+        self._tools: dict[str, Permission] = {}
         tools = _known_tools(config)
         # Такі функції питають завжди; ті, що вирішують за аргументами, можна й дозволити.
         self._dangerous = {tool.name for tool in tools if tool.dangerous is True}
@@ -475,7 +527,7 @@ class Panel(ctk.CTk):
                 hint = "Завжди з підтвердженням."
             elif tool.dangerous:
                 hint = "Небезпечні дії завжди з підтвердженням."
-            switch = ctk.CTkSegmentedButton(
+            switch = Permission(
                 self._row(page, tool.title or tool.name, hint),
                 values=[ASK, OFF] if tool.name in self._dangerous else [ALLOW, ASK, OFF],
             )
@@ -715,25 +767,32 @@ class Panel(ctk.CTk):
 
     def _page(self, title: str) -> ctk.CTkScrollableFrame:
         page = ctk.CTkScrollableFrame(self, fg_color="transparent", corner_radius=0)
-        ctk.CTkLabel(page, text=title, font=ctk.CTkFont(size=20, weight="bold")).pack(
-            anchor="w", padx=8, pady=(12, 8)
-        )
+        page.accent = ACCENTS[title]
+        ctk.CTkLabel(
+            page, text=title, text_color=page.accent, font=ctk.CTkFont(size=20, weight="bold")
+        ).pack(anchor="w", padx=8, pady=(12, 8))
         self._pages[title] = page
         return page
 
     def _page_button(self, title: str) -> ctk.CTkButton:
+        row = ctk.CTkFrame(self._sidebar, fg_color="transparent")
+        row.pack(padx=(8, 10), pady=2)
+        self._stripe(row, ACCENTS[title], 8)
         button = ctk.CTkButton(
-            self._sidebar,
+            row,
             text=title,
-            width=160,
+            width=152,
             height=34,
             anchor="w",
-            text_color=("gray10", "gray90"),
-            hover_color=("gray75", "gray30"),
             command=lambda: self.show(title),
         )
-        button.pack(padx=10, pady=2)
+        button.pack(side="left", padx=(6, 0))
         return button
+
+    def _stripe(self, master, accent: tuple[str, str], pady: int) -> None:
+        ctk.CTkFrame(master, width=4, height=10, corner_radius=2, fg_color=accent).pack(
+            side="left", fill="y", padx=(6, 0), pady=pady
+        )
 
     def show(self, title: str) -> None:
         if title not in self._pages:
@@ -744,12 +803,21 @@ class Panel(ctk.CTk):
             else:
                 page.grid_forget()
         for name, button in self._buttons.items():
-            button.configure(fg_color=("gray75", "gray30") if name == title else "transparent")
+            if name == title:
+                color = ACCENTS[name][0]
+                button.configure(fg_color=color, hover_color=color, text_color="white")
+            else:
+                button.configure(
+                    fg_color="transparent",
+                    hover_color=("gray75", "gray30"),
+                    text_color=("gray10", "gray90"),
+                )
 
     def _row(self, page, title: str, hint: str = "") -> ctk.CTkFrame:
         """Картка з назвою ліворуч; повертає місце праворуч для поля керування."""
         card = ctk.CTkFrame(page, fg_color=CARD)
         card.pack(fill="x", padx=8, pady=4)
+        self._stripe(card, page.accent, 10)
         slot = ctk.CTkFrame(card, fg_color="transparent")
         slot.pack(side="right", padx=16, pady=12)
         texts = ctk.CTkFrame(card, fg_color="transparent")
@@ -760,6 +828,7 @@ class Panel(ctk.CTk):
     def _card(self, page, title: str, hint: str) -> ctk.CTkFrame:
         card = ctk.CTkFrame(page, fg_color=CARD)
         card.pack(fill="x", padx=8, pady=4)
+        self._stripe(card, page.accent, 10)
         texts = ctk.CTkFrame(card, fg_color="transparent")
         texts.pack(fill="x", padx=16, pady=8)
         self._texts(texts, title, hint, 2 * HINT_WIDTH - 100)
