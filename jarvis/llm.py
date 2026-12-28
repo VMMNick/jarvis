@@ -5,6 +5,7 @@ from typing import Any
 import httpx
 import ollama
 
+from jarvis import server
 from jarvis.config import LLMConfig
 from jarvis.light import BATCH, PATIENCE_SECONDS
 
@@ -23,19 +24,44 @@ class LLM:
         self._client = ollama.AsyncClient(host=config.host, timeout=self._timeout, trust_env=False)
 
     async def check(self) -> None:
-        """Перевіряє, що Ollama працює й потрібну модель завантажено."""
+        """Перевіряє, що Ollama працює й потрібну модель завантажено. Закриту Ollama запускає."""
+        if not await self._responds():
+            await self._start_server()
         try:
             models = (await self._client.list()).models
         except (ConnectionError, httpx.HTTPError, ollama.ResponseError) as error:
-            raise LLMError(
-                f"Ollama не відповідає на {self.config.host}. Запустіть програму Ollama."
-            ) from error
+            raise LLMError(self._silent()) from error
         wanted = self.config.model if ":" in self.config.model else f"{self.config.model}:latest"
         if wanted not in {model.model for model in models}:
             raise LLMError(
                 f"Модель {self.config.model} не завантажено. "
                 f"Виконайте: ollama pull {self.config.model}"
             )
+
+    async def _responds(self) -> bool:
+        try:
+            await self._client.list()
+        except (ConnectionError, httpx.HTTPError):
+            return False
+        except ollama.ResponseError:
+            pass  # сервер працює, а про саму помилку скаже наступний запит
+        return True
+
+    async def _start_server(self) -> None:
+        if not server.is_ours(self.config.host):
+            raise LLMError(self._silent())
+        home = server.folder()
+        if home is None:
+            raise LLMError("Ollama не знайдено на цьому ПК. Встановіть її з ollama.com.")
+        try:
+            started = await server.start(home, self._responds)
+        except OSError as error:
+            raise LLMError(f"Не вдалося запустити Ollama: {error}") from error
+        if not started:
+            raise LLMError("Ollama не запустилася. Відкрийте її вручну або перезавантажте ПК.")
+
+    def _silent(self) -> str:
+        return f"Ollama не відповідає на {self.config.host}. Запустіть програму Ollama."
 
     async def gpu_share(self) -> float | None:
         """Яка частина завантаженої моделі лежить у відеопам'яті: від 0 до 1."""
@@ -77,7 +103,8 @@ class LLM:
         }
         if self.config.light:
             options["num_batch"] = BATCH
-        try:
+
+        async def send() -> ollama.ChatResponse:
             # Без потокової передачі: у ній розбір викликів функцій Qwen менш надійний
             # (github.com/ollama/ollama/pull/19705).
             return await self._client.chat(
@@ -89,6 +116,14 @@ class LLM:
                 options=options,
                 keep_alive=f"{self.config.keep_alive_minutes}m",
             )
+
+        try:
+            try:
+                return await send()
+            except ConnectionError:
+                # Ollama закрили, поки Jarvis працював. Запит до неї не дійшов.
+                await self._start_server()
+                return await send()
         except httpx.TimeoutException as error:
             raise LLMError(f"Модель не відповіла за {self._timeout:g} с.") from error
         except (ConnectionError, httpx.HTTPError) as error:

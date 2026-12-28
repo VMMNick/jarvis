@@ -127,7 +127,7 @@ class Tray:
                     await self._run(self)
                     return
                 except LLMError as error:
-                    # Після входу у Windows Ollama запускається пізніше за Jarvis.
+                    # Ollama ще може з'явитися: її встановлюють, оновлюють або запускають вручну.
                     log.warning("%s", error)
                     self.show(State.ERROR, str(error))
                     await asyncio.sleep(_RETRY_SECONDS)
