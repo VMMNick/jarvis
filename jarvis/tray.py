@@ -20,14 +20,13 @@ from jarvis.channels.view import State
 from jarvis.config import Config, load_config
 from jarvis.llm import LLMError
 from jarvis.settings import save
-from jarvis.widget import COLORS, Widget
+from jarvis.widget import COLORS, PAUSED, Widget
 
 MODES = {
     "active": "Лише під час розмови",
     "always": "Завжди на екрані",
     "off": "Не показувати",
 }
-_PAUSED = "#5b6270"
 _RETRY_SECONDS = 10
 # Windows бере іконку саме такого розміру й зменшує її до розміру панелі.
 _ICON_SIZE = 32
@@ -55,7 +54,7 @@ class Tray:
         self._state = State.LOADING
         self._paused = False
         self._icons = {state: icon.draw(_ICON_SIZE, color, 0.6) for state, color in COLORS.items()}
-        self._pause_icon = icon.draw(_ICON_SIZE, _PAUSED)
+        self._pause_icon = icon.draw(_ICON_SIZE, PAUSED)
         self._icon = pystray.Icon("jarvis", self._icons[State.LOADING], self._title(), self._menu())
 
     # View: викликається з потоку помічника
@@ -183,6 +182,7 @@ class Tray:
         self._paused = not self._paused
         if self._channel is not None:
             self._channel.paused = self._paused
+        self._widget.set_paused(self._paused)
         self._refresh()
 
     def _new_conversation(self) -> None:

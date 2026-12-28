@@ -46,8 +46,8 @@ hotkey = "<ctrl>+<shift>+<space>"
 wake = false
 
 [widget]
-# Віджет на екрані: "active" лише під час розмови, "always" завжди, "off" ніколи.
-show = "active"
+# Віджет на екрані: "always" завжди, "active" лише під час розмови, "off" ніколи.
+show = "always"
 
 [stt]
 # "parakeet-uk" працює на процесорі. Для Whisper: "turbo", "large-v2" або "small".

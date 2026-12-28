@@ -89,7 +89,7 @@ class VoiceConfig(_Section):
 
 class WidgetConfig(_Section):
     # active: лише під час розмови, always: завжди на екрані, off: ніколи.
-    show: Literal["active", "always", "off"] = "active"
+    show: Literal["active", "always", "off"] = "always"
 
 
 class STTConfig(_Section):
