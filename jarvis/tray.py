@@ -53,7 +53,7 @@ class Tray:
         self._task: asyncio.Task | None = None
         self._state = State.LOADING
         self._paused = False
-        self._icons = {state: icon.draw(_ICON_SIZE, color, 0.6) for state, color in COLORS.items()}
+        self._icons = {state: icon.draw(_ICON_SIZE, color) for state, color in COLORS.items()}
         self._pause_icon = icon.draw(_ICON_SIZE, PAUSED)
         self._icon = pystray.Icon("jarvis", self._icons[State.LOADING], self._title(), self._menu())
 

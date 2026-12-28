@@ -91,7 +91,7 @@ class Widget:
         self._state = State.LOADING
         self._text = ""
         self._question = ""
-        # Розмови немає: у режимі always лишаються кристал і назва стану.
+        # Розмови немає: у режимі always лишаються значок і назва стану.
         self._idle = False
         self._paused = False
         self._covered = False
@@ -136,7 +136,7 @@ class Widget:
         self._render()
 
     def _settle(self) -> None:
-        """Розмову закінчено: лишаємо кристал із назвою стану або ховаємося."""
+        """Розмову закінчено: лишаємо значок із назвою стану або ховаємося."""
         self._hide_job = None
         self._text = self._question = ""
         self._idle = True
